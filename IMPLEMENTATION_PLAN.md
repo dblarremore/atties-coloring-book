@@ -16,7 +16,7 @@ Offline toddler coloring app for Amazon Fire HD 10 (2023, 13th generation).
 
 **Target runtime:** Fire OS 8 / Android 11 / API level 30
 
-**Working package:** com.avery.coloringbook
+**Working package:** com.hayesbh.averyscoloringbook
 
 **Primary orientation:** Adaptive; landscape-optimized 16:10 workspace
 
@@ -34,16 +34,54 @@ Use this document as both the technical contract and the source for the implemen
 
 ### Milestone planning status
 
-| Milestone | Primary scope | Depends on | Initial status |
+| Milestone | Primary scope | Depends on | Current status |
 |---|---|---|---|
-| M0 - Device spike | Rendering, clipping, profiling on KFTUWI | None | Not started |
-| M1 - Catalog shell | Categories, thumbnails, navigation, 250-item capacity | M0 project baseline | Not started |
-| M2 - Core engine | Brush, fill, eraser, palette, width, undo/redo | M0 | Not started |
-| M3 - Persistence | Journal, checkpoints, previews, recovery | M2 command model | Not started |
+| M0 - Device spike | Rendering, clipping, profiling on KFTUWI | None | In progress - build complete; physical device gate pending |
+| M1 - Catalog shell | Categories, thumbnails, navigation, 250-item capacity | M0 project baseline | In progress - five-item functional shell complete |
+| M2 - Core engine | Brush, fill, eraser, palette, width, undo/redo | M0 | Feature-complete locally - renderer golden and device gates pending |
+| M3 - Persistence | Journal, checkpoints, previews, recovery | M2 command model | In progress - atomic command snapshots, recovery, and autosave complete |
 | M4 - Effects/parent | Gradients, sparkles, settings, gate, export | M2-M3 | Not started |
-| M5 - Content pipeline | SVG conversion, validation, 24 usability drawings | M0 definition format; M2 renderer | Not started |
+| M5 - Content pipeline | SVG conversion, validation, 24 usability drawings | M0 definition format; M2 renderer | In progress - JSON contract, validator, and five drawings complete |
 | M6 - Family content | 100 licensed drawings in 10 categories | M5 | Not started |
 | M7 - Release hardening | Signing, backup, migration, full device evidence | M1-M6 | Not started |
+
+### Implementation checkpoint - 25 July 2026 (foundation)
+
+The first runnable vertical slice is now present in the repository:
+
+- Android application module using AGP 9.2.1, Gradle 9.4.1, built-in Kotlin, Jetpack Compose, and Material 3.
+- Custom Android `View`/`Canvas` engine using canonical drawing coordinates, cached paths and hit regions, pointer-down region selection, strict clip paths, and line-art-last rendering.
+- Five packaged, validator-approved drawings across five categories.
+- Adaptive Compose gallery, drawing navigation, brush and fill tools, eight colors, three brush widths, strict/free drawing toggle, and guarded clear action.
+- No `INTERNET` or broad storage permission; app backup and device-transfer extraction are disabled.
+- Host content validator, three passing viewport unit tests, and a compiled strict-clipping instrumentation pixel test.
+- Passing `assembleDebug`, `assembleDebugAndroidTest`, `testDebugUnitTest`, and `lintDebug` builds. The debug APK is produced at `app/build/outputs/apk/debug/app-debug.apk`.
+
+Open gates for this checkpoint:
+
+- Run the strict-clipping instrumentation test on an emulator or connected tablet.
+- Install on model KFTUWI and capture M0 memory and frame traces.
+
+### Implementation checkpoint - 25 July 2026 (commands and progress)
+
+The second local implementation slice adds:
+
+- Versioned immutable `AddStroke`, `EraseStroke`, `SetRegionColor`, and `ClearPage` commands using canonical coordinates.
+- Deterministic command replay, undo, redo, and redo-tail invalidation after a new action.
+- A stroke-only eraser rendered with a clear blend layer; region fills and line art remain intact.
+- Twelve curated colors, three shared brush/eraser widths, top-bar Undo/Redo controls, and a visible save indicator.
+- Automatic per-drawing save and restore, including undo/redo state, on an application-owned background worker.
+- A binary `ACBS` session format with bounded record parsing, per-command CRC32, content version, atomic temp-file replacement, `fsync`, valid-prefix recovery, and preservation of a damaged diagnostic copy.
+- Nine passing JVM tests covering viewport placement, history semantics, all command codecs, and truncated-tail recovery.
+- Three compiled renderer instrumentation pixel tests for strict clipping, fill undo/redo, and eraser/line-art behavior. Execution is intentionally deferred until an emulator or the Fire tablet is used.
+
+Open gates after this slice:
+
+- Keep physical-device and emulator execution deferred until the device-validation phase.
+- Add Room-backed catalog summaries and generated progress previews.
+- Replace full-session rewrites with the final append-only journal plus 30-action undo tail and checkpoint compaction.
+- Persist strict mode and other parent preferences with DataStore.
+- Add gradient and sparkle commands without changing the version-1 command records already shipped.
 
 ### Work-item template
 
@@ -1031,4 +1069,4 @@ docs/
 | Strict mode | Stay-within-lines behavior that clips a stroke to its pointer-down region. |
 | Stroke checkpoint | Lossless raster of compacted older stroke/erase commands. |
 
-> **Next action:** Create the M0 epic and its work items from the template above: scaffold the Android project, prepare five validator-approved drawings, implement the clip-path spike, and capture memory/frame evidence on the Fire HD 10.
+> **Next action:** Continue local implementation with Room-backed progress summaries, catalog badges/previews, DataStore preferences, and journal/checkpoint compaction. Defer `connectedDebugAndroidTest`, Fire HD 10 installation, and memory/frame evidence until the dedicated device-validation phase.

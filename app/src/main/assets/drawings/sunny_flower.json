@@ -1,0 +1,69 @@
+{
+  "schemaVersion": 1,
+  "contentVersion": 1,
+  "id": "sunny_flower",
+  "title": "Sunny Flower",
+  "viewBox": {
+    "width": 2048,
+    "height": 1536
+  },
+  "regions": [
+    {
+      "id": "stem",
+      "path": "M 970 760 C 930 970 940 1190 980 1370 L 1080 1370 C 1040 1180 1040 960 1080 760 Z",
+      "defaultColor": "#FFFDF8"
+    },
+    {
+      "id": "left_leaf",
+      "path": "M 980 1040 C 760 850 520 900 500 1130 C 690 1220 850 1160 980 1040 Z",
+      "defaultColor": "#FFFDF8"
+    },
+    {
+      "id": "right_leaf",
+      "path": "M 1050 1130 C 1210 930 1450 950 1510 1170 C 1340 1280 1160 1240 1050 1130 Z",
+      "defaultColor": "#FFFDF8"
+    },
+    {
+      "id": "petal_top",
+      "path": "M 1024 600 C 830 470 810 210 1024 120 C 1238 210 1218 470 1024 600 Z",
+      "defaultColor": "#FFFDF8"
+    },
+    {
+      "id": "petal_upper_right",
+      "path": "M 1120 650 C 1120 410 1340 290 1500 450 C 1480 670 1300 750 1120 650 Z",
+      "defaultColor": "#FFFDF8"
+    },
+    {
+      "id": "petal_lower_right",
+      "path": "M 1120 750 C 1320 620 1540 730 1510 950 C 1310 1060 1130 970 1120 750 Z",
+      "defaultColor": "#FFFDF8"
+    },
+    {
+      "id": "petal_bottom",
+      "path": "M 1024 790 C 1220 920 1210 1180 1024 1240 C 838 1180 828 920 1024 790 Z",
+      "defaultColor": "#FFFDF8"
+    },
+    {
+      "id": "petal_lower_left",
+      "path": "M 928 750 C 918 970 738 1060 538 950 C 508 730 728 620 928 750 Z",
+      "defaultColor": "#FFFDF8"
+    },
+    {
+      "id": "petal_upper_left",
+      "path": "M 928 650 C 748 750 568 670 548 450 C 708 290 928 410 928 650 Z",
+      "defaultColor": "#FFFDF8"
+    },
+    {
+      "id": "flower_center",
+      "path": "M 1024 520 C 1180 520 1305 645 1305 801 C 1305 957 1180 1082 1024 1082 C 868 1082 743 957 743 801 C 743 645 868 520 1024 520 Z",
+      "defaultColor": "#FFFFFF"
+    }
+  ],
+  "outlines": [
+    "M 910 780 C 940 740 980 720 1024 720",
+    "M 1138 780 C 1108 740 1068 720 1024 720",
+    "M 910 880 C 970 950 1078 950 1138 880",
+    "M 650 1100 C 760 1060 860 1050 960 1060",
+    "M 1090 1160 C 1210 1120 1320 1130 1420 1180"
+  ]
+}

@@ -1,0 +1,36 @@
+{
+  "schemaVersion": 1,
+  "drawings": [
+    {
+      "id": "happy_fish",
+      "title": "Happy Fish",
+      "category": "Ocean",
+      "asset": "drawings/happy_fish.json"
+    },
+    {
+      "id": "friendly_lion",
+      "title": "Friendly Lion",
+      "category": "Animals",
+      "asset": "drawings/friendly_lion.json"
+    },
+    {
+      "id": "moon_rocket",
+      "title": "Moon Rocket",
+      "category": "Space",
+      "asset": "drawings/moon_rocket.json"
+    },
+    {
+      "id": "little_dinosaur",
+      "title": "Little Dinosaur",
+      "category": "Dinosaurs",
+      "asset": "drawings/little_dinosaur.json"
+    },
+    {
+      "id": "sunny_flower",
+      "title": "Sunny Flower",
+      "category": "Nature",
+      "asset": "drawings/sunny_flower.json"
+    }
+  ]
+}
+

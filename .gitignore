@@ -1,0 +1,19 @@
+# Android Studio / IntelliJ
+.idea/
+*.iml
+
+# Gradle
+.gradle/
+**/build/
+local.properties
+
+# Android build products
+*.apk
+*.aab
+captures/
+.externalNativeBuild/
+.cxx/
+
+# macOS
+.DS_Store
+

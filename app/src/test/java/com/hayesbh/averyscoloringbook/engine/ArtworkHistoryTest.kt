@@ -1,0 +1,53 @@
+package com.hayesbh.averyscoloringbook.engine
+
+import com.hayesbh.averyscoloringbook.model.ArtworkCommand
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class ArtworkHistoryTest {
+    private val redFill = ArtworkCommand.SetRegionColor("body", 0xFFFF0000.toInt())
+    private val blueFill = ArtworkCommand.SetRegionColor("body", 0xFF0000FF.toInt())
+
+    @Test
+    fun `undo and redo retain deterministic command order`() {
+        val history = ArtworkHistory()
+        history.commit(redFill)
+        history.commit(blueFill)
+
+        val afterUndo = requireNotNull(history.undo())
+        assertEquals(listOf(redFill), afterUndo.commands)
+        assertEquals(listOf(blueFill), afterUndo.redoCommands)
+        assertTrue(afterUndo.canUndo)
+        assertTrue(afterUndo.canRedo)
+
+        val afterRedo = requireNotNull(history.redo())
+        assertEquals(listOf(redFill, blueFill), afterRedo.commands)
+        assertTrue(afterRedo.redoCommands.isEmpty())
+    }
+
+    @Test
+    fun `new action after undo clears redo tail`() {
+        val history = ArtworkHistory()
+        history.commit(redFill)
+        history.commit(blueFill)
+        history.undo()
+
+        val afterNewAction = history.commit(ArtworkCommand.ClearPage)
+
+        assertEquals(listOf(redFill, ArtworkCommand.ClearPage), afterNewAction.commands)
+        assertFalse(afterNewAction.canRedo)
+        assertNull(history.redo())
+    }
+
+    @Test
+    fun `revision advances for every state-changing history operation`() {
+        val history = ArtworkHistory()
+
+        assertEquals(1L, history.commit(redFill).revision)
+        assertEquals(2L, history.undo()?.revision)
+        assertEquals(3L, history.redo()?.revision)
+    }
+}

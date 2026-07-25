@@ -1,0 +1,265 @@
+package com.hayesbh.averyscoloringbook.data.progress
+
+import com.hayesbh.averyscoloringbook.model.ARTWORK_COMMAND_SCHEMA_VERSION
+import com.hayesbh.averyscoloringbook.model.ARTWORK_SESSION_SCHEMA_VERSION
+import com.hayesbh.averyscoloringbook.model.ArtworkCommand
+import com.hayesbh.averyscoloringbook.model.ArtworkSession
+import com.hayesbh.averyscoloringbook.model.DrawingPoint
+import java.io.ByteArrayInputStream
+import java.io.ByteArrayOutputStream
+import java.io.DataInputStream
+import java.io.DataOutputStream
+import java.io.EOFException
+import java.io.IOException
+import java.util.zip.CRC32
+
+data class DecodedArtworkSession(
+    val drawingId: String,
+    val contentVersion: Int,
+    val session: ArtworkSession,
+    val needsRepair: Boolean,
+)
+
+object ArtworkSessionCodec {
+    private val MAGIC = byteArrayOf('A'.code.toByte(), 'C'.code.toByte(), 'B'.code.toByte(), 'S'.code.toByte())
+
+    private const val TYPE_ADD_STROKE = 1
+    private const val TYPE_ERASE_STROKE = 2
+    private const val TYPE_SET_REGION_COLOR = 3
+    private const val TYPE_CLEAR_PAGE = 4
+
+    private const val MAX_COMMANDS_PER_LIST = 100_000
+    private const val MAX_POINTS_PER_STROKE = 100_000
+    private const val MAX_RECORD_BYTES = 4 * 1024 * 1024
+
+    fun encode(
+        drawingId: String,
+        contentVersion: Int,
+        session: ArtworkSession,
+    ): ByteArray {
+        require(drawingId.isNotBlank())
+        require(contentVersion > 0)
+        require(session.revision >= 0)
+        require(session.commands.size <= MAX_COMMANDS_PER_LIST)
+        require(session.redoCommands.size <= MAX_COMMANDS_PER_LIST)
+
+        return ByteArrayOutputStream().use { bytes ->
+            DataOutputStream(bytes).use { output ->
+                output.write(MAGIC)
+                output.writeInt(ARTWORK_SESSION_SCHEMA_VERSION)
+                output.writeUTF(drawingId)
+                output.writeInt(contentVersion)
+                output.writeLong(session.revision)
+                writeCommandList(output, session.commands)
+                writeCommandList(output, session.redoCommands)
+            }
+            bytes.toByteArray()
+        }
+    }
+
+    fun decode(bytes: ByteArray): DecodedArtworkSession {
+        DataInputStream(ByteArrayInputStream(bytes)).use { input ->
+            val magic = ByteArray(MAGIC.size)
+            input.readFully(magic)
+            require(magic.contentEquals(MAGIC)) { "Invalid artwork session magic" }
+
+            val sessionSchema = input.readInt()
+            require(sessionSchema == ARTWORK_SESSION_SCHEMA_VERSION) {
+                "Unsupported artwork session schema $sessionSchema"
+            }
+
+            val drawingId = input.readUTF()
+            val contentVersion = input.readInt()
+            val revision = input.readLong()
+            require(drawingId.isNotBlank()) { "Drawing id is empty" }
+            require(contentVersion > 0) { "Content version must be positive" }
+            require(revision >= 0) { "Revision cannot be negative" }
+
+            val commandResult = readCommandList(input)
+            if (commandResult.needsRepair) {
+                return DecodedArtworkSession(
+                    drawingId = drawingId,
+                    contentVersion = contentVersion,
+                    session = ArtworkSession(
+                        revision = revision,
+                        commands = commandResult.commands,
+                    ),
+                    needsRepair = true,
+                )
+            }
+
+            val redoResult = readCommandList(input)
+            val hasUnexpectedTail = input.available() > 0
+            return DecodedArtworkSession(
+                drawingId = drawingId,
+                contentVersion = contentVersion,
+                session = ArtworkSession(
+                    revision = revision,
+                    commands = commandResult.commands,
+                    redoCommands = redoResult.commands,
+                ),
+                needsRepair = redoResult.needsRepair || hasUnexpectedTail,
+            )
+        }
+    }
+
+    private fun writeCommandList(
+        output: DataOutputStream,
+        commands: List<ArtworkCommand>,
+    ) {
+        output.writeInt(commands.size)
+        for (command in commands) {
+            val payload = encodeCommand(command)
+            val checksum = CRC32().apply { update(payload) }.value.toInt()
+            output.writeInt(payload.size)
+            output.write(payload)
+            output.writeInt(checksum)
+        }
+    }
+
+    private fun readCommandList(input: DataInputStream): CommandListResult {
+        val count = try {
+            input.readInt()
+        } catch (_: EOFException) {
+            return CommandListResult(emptyList(), needsRepair = true)
+        }
+        if (count !in 0..MAX_COMMANDS_PER_LIST) {
+            return CommandListResult(emptyList(), needsRepair = true)
+        }
+
+        val commands = ArrayList<ArtworkCommand>(count.coerceAtMost(1_000))
+        repeat(count) {
+            val command = readCommandRecord(input)
+                ?: return CommandListResult(commands, needsRepair = true)
+            commands += command
+        }
+        return CommandListResult(commands, needsRepair = false)
+    }
+
+    private fun readCommandRecord(input: DataInputStream): ArtworkCommand? {
+        return try {
+            val payloadLength = input.readInt()
+            if (payloadLength !in 1..MAX_RECORD_BYTES) return null
+
+            val payload = ByteArray(payloadLength)
+            input.readFully(payload)
+            val expectedChecksum = input.readInt()
+            val actualChecksum = CRC32().apply { update(payload) }.value.toInt()
+            if (actualChecksum != expectedChecksum) return null
+
+            decodeCommand(payload)
+        } catch (_: EOFException) {
+            null
+        } catch (_: IllegalArgumentException) {
+            null
+        } catch (_: IOException) {
+            null
+        }
+    }
+
+    private fun encodeCommand(command: ArtworkCommand): ByteArray =
+        ByteArrayOutputStream().use { bytes ->
+            DataOutputStream(bytes).use { output ->
+                output.writeInt(command.schemaVersion)
+                when (command) {
+                    is ArtworkCommand.AddStroke -> {
+                        output.writeByte(TYPE_ADD_STROKE)
+                        output.writeInt(command.color)
+                        output.writeFloat(command.width)
+                        output.writeNullableString(command.clippedRegionId)
+                        output.writePoints(command.points)
+                    }
+
+                    is ArtworkCommand.EraseStroke -> {
+                        output.writeByte(TYPE_ERASE_STROKE)
+                        output.writeFloat(command.width)
+                        output.writeNullableString(command.clippedRegionId)
+                        output.writePoints(command.points)
+                    }
+
+                    is ArtworkCommand.SetRegionColor -> {
+                        output.writeByte(TYPE_SET_REGION_COLOR)
+                        output.writeUTF(command.regionId)
+                        output.writeInt(command.color)
+                    }
+
+                    ArtworkCommand.ClearPage -> {
+                        output.writeByte(TYPE_CLEAR_PAGE)
+                    }
+                }
+            }
+            bytes.toByteArray()
+        }
+
+    private fun decodeCommand(payload: ByteArray): ArtworkCommand {
+        DataInputStream(ByteArrayInputStream(payload)).use { input ->
+            val commandSchema = input.readInt()
+            require(commandSchema == ARTWORK_COMMAND_SCHEMA_VERSION) {
+                "Unsupported command schema $commandSchema"
+            }
+            val command = when (val type = input.readUnsignedByte()) {
+                TYPE_ADD_STROKE -> ArtworkCommand.AddStroke(
+                    color = input.readInt(),
+                    width = input.readValidWidth(),
+                    clippedRegionId = input.readNullableString(),
+                    points = input.readPoints(),
+                )
+
+                TYPE_ERASE_STROKE -> ArtworkCommand.EraseStroke(
+                    width = input.readValidWidth(),
+                    clippedRegionId = input.readNullableString(),
+                    points = input.readPoints(),
+                )
+
+                TYPE_SET_REGION_COLOR -> ArtworkCommand.SetRegionColor(
+                    regionId = input.readUTF().also { require(it.isNotBlank()) },
+                    color = input.readInt(),
+                )
+
+                TYPE_CLEAR_PAGE -> ArtworkCommand.ClearPage
+                else -> throw IllegalArgumentException("Unknown command type $type")
+            }
+            require(input.available() == 0) { "Unexpected command payload data" }
+            return command
+        }
+    }
+
+    private fun DataOutputStream.writeNullableString(value: String?) {
+        writeBoolean(value != null)
+        if (value != null) writeUTF(value)
+    }
+
+    private fun DataInputStream.readNullableString(): String? =
+        if (readBoolean()) readUTF().also { require(it.isNotBlank()) } else null
+
+    private fun DataOutputStream.writePoints(points: List<DrawingPoint>) {
+        require(points.isNotEmpty())
+        require(points.size <= MAX_POINTS_PER_STROKE)
+        writeInt(points.size)
+        for (point in points) {
+            require(point.x.isFinite() && point.y.isFinite())
+            writeFloat(point.x)
+            writeFloat(point.y)
+        }
+    }
+
+    private fun DataInputStream.readPoints(): List<DrawingPoint> {
+        val count = readInt()
+        require(count in 1..MAX_POINTS_PER_STROKE)
+        return List(count) {
+            DrawingPoint(
+                x = readFloat().also { require(it.isFinite()) },
+                y = readFloat().also { require(it.isFinite()) },
+            )
+        }
+    }
+
+    private fun DataInputStream.readValidWidth(): Float =
+        readFloat().also { require(it.isFinite() && it > 0f) }
+
+    private data class CommandListResult(
+        val commands: List<ArtworkCommand>,
+        val needsRepair: Boolean,
+    )
+}
+
