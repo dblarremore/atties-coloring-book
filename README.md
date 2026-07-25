@@ -14,12 +14,15 @@ An offline-first Android coloring app designed for the Amazon Fire HD 10
 - Undo and redo with a versioned, replayable command model
 - Automatic per-drawing progress restoration, including the redo tail
 - CRC-checked recovery from a truncated final command
+- Room-backed `New`, percentage, and completed catalog badges
+- Recently updated in-progress drawings sorted before untouched drawings
+- Persistent stay-within-lines preference using DataStore
 - Line art rendered above color
 - Host-side catalog validation
 
-Gradient and sparkle effects, catalog progress previews, persistent preferences,
-parental settings, journal checkpoint compaction, and the expanded content
-catalog are planned but not implemented yet.
+Gradient and sparkle effects, rendered catalog progress previews, parental
+settings, journal checkpoint compaction, and the expanded content catalog are
+planned but not implemented yet.
 
 ## Saved progress
 
@@ -30,8 +33,9 @@ an `fsync`, and an atomic replacement. Each command record has a CRC32 so a
 damaged final record can be discarded while preserving the valid prefix.
 
 This is the first persistence layer. The implementation plan's Room catalog
-summary, append-only journal, preview image, and old-command checkpoint
-compaction are still required before M3 is complete.
+summary is now implemented and schema-exported. The append-only journal,
+preview image, and old-command checkpoint compaction are still required before
+M3 is complete.
 
 ## Build
 

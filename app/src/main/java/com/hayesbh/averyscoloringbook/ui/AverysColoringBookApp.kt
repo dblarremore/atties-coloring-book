@@ -43,12 +43,15 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -64,13 +67,18 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.graphics.ColorUtils
 import com.hayesbh.averyscoloringbook.data.AssetCatalogRepository
 import com.hayesbh.averyscoloringbook.data.progress.FileProgressRepository
+import com.hayesbh.averyscoloringbook.data.progress.DrawingProgressState
+import com.hayesbh.averyscoloringbook.data.progress.DrawingProgressSummary
 import com.hayesbh.averyscoloringbook.data.progress.RecoveredArtworkSession
+import com.hayesbh.averyscoloringbook.data.settings.AppSettings
+import com.hayesbh.averyscoloringbook.data.settings.SettingsRepository
 import com.hayesbh.averyscoloringbook.engine.DrawingSurfaceView
 import com.hayesbh.averyscoloringbook.engine.DrawingTool
 import com.hayesbh.averyscoloringbook.model.ArtworkSession
 import com.hayesbh.averyscoloringbook.model.DrawingCatalog
 import com.hayesbh.averyscoloringbook.model.DrawingCatalogEntry
 import com.hayesbh.averyscoloringbook.model.DrawingDefinition
+import kotlinx.coroutines.launch
 
 private data class PaletteColor(
     val name: String,
@@ -99,9 +107,29 @@ private enum class SaveIndicator {
     ERROR,
 }
 
+private val ActiveProgressStates = setOf(
+    DrawingProgressState.IN_PROGRESS,
+    DrawingProgressState.COMPLETE,
+)
+
 @Composable
 fun AverysColoringBookApp() {
     val context = androidx.compose.ui.platform.LocalContext.current
+    val applicationContext = context.applicationContext
+    val progressRepository = remember(applicationContext) {
+        FileProgressRepository.from(applicationContext)
+    }
+    val summariesFlow = remember(progressRepository) {
+        progressRepository.observeSummaries()
+    }
+    val summaries by summariesFlow.collectAsState(initial = emptyMap())
+    val settingsRepository = remember(applicationContext) {
+        SettingsRepository.from(applicationContext)
+    }
+    val settings by settingsRepository.settings.collectAsState(initial = AppSettings())
+    val coroutineScope = rememberCoroutineScope()
+    var optimisticStrictMode by remember { mutableStateOf<Boolean?>(null) }
+    val effectiveStrictMode = optimisticStrictMode ?: settings.strictMode
     val catalogResult = remember(context.applicationContext) {
         runCatching {
             AssetCatalogRepository(context.applicationContext.assets).load()
@@ -114,6 +142,16 @@ fun AverysColoringBookApp() {
         return
     }
 
+    DisposableEffect(catalog, progressRepository) {
+        progressRepository.reconcileCatalogAsync(catalog.drawingsById.values)
+        onDispose {}
+    }
+    LaunchedEffect(settings.strictMode) {
+        if (optimisticStrictMode == settings.strictMode) {
+            optimisticStrictMode = null
+        }
+    }
+
     var selectedDrawingId by rememberSaveable { mutableStateOf<String?>(null) }
     val selectedDrawing = selectedDrawingId?.let(catalog.drawingsById::get)
 
@@ -124,11 +162,24 @@ fun AverysColoringBookApp() {
     if (selectedDrawing == null) {
         CatalogScreen(
             catalog = catalog,
+            summaries = summaries,
             onDrawingSelected = { selectedDrawingId = it.id },
         )
     } else {
         DrawingScreen(
             drawing = selectedDrawing,
+            progressRepository = progressRepository,
+            strictMode = effectiveStrictMode,
+            onStrictModeChanged = { enabled ->
+                optimisticStrictMode = enabled
+                coroutineScope.launch {
+                    runCatching {
+                        settingsRepository.setStrictMode(enabled)
+                    }.onFailure {
+                        optimisticStrictMode = null
+                    }
+                }
+            },
             onBack = { selectedDrawingId = null },
         )
     }
@@ -155,18 +206,36 @@ private fun CatalogLoadError(error: Throwable?) {
 @Composable
 private fun CatalogScreen(
     catalog: DrawingCatalog,
+    summaries: Map<String, DrawingProgressSummary>,
     onDrawingSelected: (DrawingCatalogEntry) -> Unit,
 ) {
     val categories = remember(catalog.entries) {
         listOf("All") + catalog.entries.map(DrawingCatalogEntry::category).distinct()
     }
     var selectedCategory by rememberSaveable { mutableStateOf("All") }
-    val visibleEntries = remember(catalog.entries, selectedCategory) {
-        if (selectedCategory == "All") {
+    val catalogOrder = remember(catalog.entries) {
+        catalog.entries.mapIndexed { index, entry -> entry.id to index }.toMap()
+    }
+    val visibleEntries = remember(
+        catalog.entries,
+        selectedCategory,
+        summaries,
+        catalogOrder,
+    ) {
+        val filtered = if (selectedCategory == "All") {
             catalog.entries
         } else {
             catalog.entries.filter { it.category == selectedCategory }
         }
+        filtered.sortedWith(
+            compareByDescending<DrawingCatalogEntry> { entry ->
+                summaries[entry.id]?.state in ActiveProgressStates
+            }.thenByDescending { entry ->
+                summaries[entry.id]?.updatedAtEpochMs ?: 0L
+            }.thenBy { entry ->
+                catalogOrder[entry.id] ?: Int.MAX_VALUE
+            },
+        )
     }
 
     Surface(
@@ -219,6 +288,7 @@ private fun CatalogScreen(
                     DrawingCatalogCard(
                         entry = entry,
                         drawing = drawing,
+                        summary = summaries[entry.id],
                         onClick = { onDrawingSelected(entry) },
                     )
                 }
@@ -254,13 +324,14 @@ private fun CategoryButton(
 private fun DrawingCatalogCard(
     entry: DrawingCatalogEntry,
     drawing: DrawingDefinition,
+    summary: DrawingProgressSummary?,
     onClick: () -> Unit,
 ) {
     Card(
         onClick = onClick,
         modifier = Modifier
             .fillMaxWidth()
-            .height(260.dp),
+            .height(276.dp),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
         elevation = CardDefaults.cardElevation(defaultElevation = 4.dp),
     ) {
@@ -271,18 +342,59 @@ private fun DrawingCatalogCard(
                 .weight(1f)
                 .padding(12.dp),
         )
-        Column(modifier = Modifier.padding(horizontal = 18.dp, vertical = 12.dp)) {
-            Text(
-                text = entry.title,
-                style = MaterialTheme.typography.titleLarge,
-                fontWeight = FontWeight.Bold,
-            )
-            Text(
-                text = entry.category,
-                style = MaterialTheme.typography.bodyLarge,
-                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f),
-            )
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 18.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = entry.title,
+                    style = MaterialTheme.typography.titleLarge,
+                    fontWeight = FontWeight.Bold,
+                )
+                Text(
+                    text = entry.category,
+                    style = MaterialTheme.typography.bodyLarge,
+                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f),
+                )
+            }
+            ProgressBadge(summary)
         }
+    }
+}
+
+@Composable
+private fun ProgressBadge(summary: DrawingProgressSummary?) {
+    val state = summary?.state ?: DrawingProgressState.UNTOUCHED
+    val label = when (state) {
+        DrawingProgressState.UNTOUCHED -> "New"
+        DrawingProgressState.IN_PROGRESS -> "${summary?.completionPercent ?: 0}%"
+        DrawingProgressState.COMPLETE -> "★ Done"
+    }
+    val containerColor = when (state) {
+        DrawingProgressState.UNTOUCHED -> MaterialTheme.colorScheme.surfaceVariant
+        DrawingProgressState.IN_PROGRESS -> MaterialTheme.colorScheme.secondary
+        DrawingProgressState.COMPLETE -> MaterialTheme.colorScheme.tertiary
+    }
+    val contentColor = when (state) {
+        DrawingProgressState.UNTOUCHED -> MaterialTheme.colorScheme.onSurface
+        DrawingProgressState.IN_PROGRESS -> MaterialTheme.colorScheme.onSecondary
+        DrawingProgressState.COMPLETE -> MaterialTheme.colorScheme.onTertiary
+    }
+
+    Surface(
+        color = containerColor,
+        contentColor = contentColor,
+        shape = RoundedCornerShape(18.dp),
+    ) {
+        Text(
+            text = label,
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+            fontSize = 16.sp,
+            fontWeight = FontWeight.Bold,
+        )
     }
 }
 
@@ -307,12 +419,11 @@ private fun DrawingPreview(
 @Composable
 private fun DrawingScreen(
     drawing: DrawingDefinition,
+    progressRepository: FileProgressRepository,
+    strictMode: Boolean,
+    onStrictModeChanged: (Boolean) -> Unit,
     onBack: () -> Unit,
 ) {
-    val context = androidx.compose.ui.platform.LocalContext.current
-    val progressRepository = remember(context.applicationContext) {
-        FileProgressRepository.from(context.applicationContext)
-    }
     var recoveredSession by remember(drawing.id) {
         mutableStateOf<RecoveredArtworkSession?>(null)
     }
@@ -324,8 +435,7 @@ private fun DrawingScreen(
         recoveredSession = null
         loadError = null
         progressRepository.loadAsync(
-            drawingId = drawing.id,
-            contentVersion = drawing.contentVersion,
+            definition = drawing,
         ) { result ->
             if (acceptResult) {
                 recoveredSession = result.getOrNull()
@@ -353,6 +463,8 @@ private fun DrawingScreen(
         initialSession = recovered.session,
         wasRepaired = recovered.wasRepaired,
         progressRepository = progressRepository,
+        strictMode = strictMode,
+        onStrictModeChanged = onStrictModeChanged,
         onBack = onBack,
     )
 }
@@ -434,6 +546,8 @@ private fun DrawingWorkspace(
     initialSession: ArtworkSession,
     wasRepaired: Boolean,
     progressRepository: FileProgressRepository,
+    strictMode: Boolean,
+    onStrictModeChanged: (Boolean) -> Unit,
     onBack: () -> Unit,
 ) {
     var selectedTool by rememberSaveable(drawing.id) { mutableStateOf(DrawingTool.BRUSH) }
@@ -441,7 +555,6 @@ private fun DrawingWorkspace(
     var selectedWidth by rememberSaveable(drawing.id) {
         mutableFloatStateOf(DrawingSurfaceView.MEDIUM_BRUSH_WIDTH)
     }
-    var strictMode by rememberSaveable(drawing.id) { mutableStateOf(true) }
     var showClearConfirmation by remember { mutableStateOf(false) }
     var canUndo by remember(drawing.id) { mutableStateOf(initialSession.canUndo) }
     var canRedo by remember(drawing.id) { mutableStateOf(initialSession.canRedo) }
@@ -558,7 +671,7 @@ private fun DrawingWorkspace(
                     selectedWidth = selectedWidth,
                     onWidthSelected = { selectedWidth = it },
                     strictMode = strictMode,
-                    onStrictModeChanged = { strictMode = it },
+                    onStrictModeChanged = onStrictModeChanged,
                     onClear = { showClearConfirmation = true },
                 )
 
@@ -582,8 +695,7 @@ private fun DrawingWorkspace(
                                     latestRevision = session.revision
                                     saveIndicator = SaveIndicator.SAVING
                                     progressRepository.saveAsync(
-                                        drawingId = drawing.id,
-                                        contentVersion = drawing.contentVersion,
+                                        definition = drawing,
                                         session = session,
                                     ) { result ->
                                         if (result.isFailure) {

@@ -1,0 +1,90 @@
+{
+  "formatVersion": 1,
+  "database": {
+    "version": 1,
+    "identityHash": "f1c48b4552e15d152574aae5ea387e08",
+    "entities": [
+      {
+        "tableName": "drawing_progress",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`drawingId` TEXT NOT NULL, `contentVersion` INTEGER NOT NULL, `updatedAtEpochMs` INTEGER NOT NULL, `lastOpenedAtEpochMs` INTEGER NOT NULL, `touchedRegionCount` INTEGER NOT NULL, `totalProgressRegionCount` INTEGER NOT NULL, `actionCount` INTEGER NOT NULL, `checkpointRevision` INTEGER NOT NULL, `previewRelativePath` TEXT, `state` TEXT NOT NULL, `needsRepair` INTEGER NOT NULL, PRIMARY KEY(`drawingId`))",
+        "fields": [
+          {
+            "fieldPath": "drawingId",
+            "columnName": "drawingId",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "contentVersion",
+            "columnName": "contentVersion",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "updatedAtEpochMs",
+            "columnName": "updatedAtEpochMs",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "lastOpenedAtEpochMs",
+            "columnName": "lastOpenedAtEpochMs",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "touchedRegionCount",
+            "columnName": "touchedRegionCount",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "totalProgressRegionCount",
+            "columnName": "totalProgressRegionCount",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "actionCount",
+            "columnName": "actionCount",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "checkpointRevision",
+            "columnName": "checkpointRevision",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "previewRelativePath",
+            "columnName": "previewRelativePath",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "state",
+            "columnName": "state",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "needsRepair",
+            "columnName": "needsRepair",
+            "affinity": "INTEGER",
+            "notNull": true
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": false,
+          "columnNames": [
+            "drawingId"
+          ]
+        }
+      }
+    ],
+    "setupQueries": [
+      "CREATE TABLE IF NOT EXISTS room_master_table (id INTEGER PRIMARY KEY,identity_hash TEXT)",
+      "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, 'f1c48b4552e15d152574aae5ea387e08')"
+    ]
+  }
+}

@@ -37,9 +37,9 @@ Use this document as both the technical contract and the source for the implemen
 | Milestone | Primary scope | Depends on | Current status |
 |---|---|---|---|
 | M0 - Device spike | Rendering, clipping, profiling on KFTUWI | None | In progress - build complete; physical device gate pending |
-| M1 - Catalog shell | Categories, thumbnails, navigation, 250-item capacity | M0 project baseline | In progress - five-item functional shell complete |
+| M1 - Catalog shell | Categories, thumbnails, navigation, 250-item capacity | M0 project baseline | In progress - navigation, recent sorting, and progress badges complete; scale gate pending |
 | M2 - Core engine | Brush, fill, eraser, palette, width, undo/redo | M0 | Feature-complete locally - renderer golden and device gates pending |
-| M3 - Persistence | Journal, checkpoints, previews, recovery | M2 command model | In progress - atomic command snapshots, recovery, and autosave complete |
+| M3 - Persistence | Journal, checkpoints, previews, recovery | M2 command model | In progress - atomic snapshots, Room summaries, recovery, and autosave complete |
 | M4 - Effects/parent | Gradients, sparkles, settings, gate, export | M2-M3 | Not started |
 | M5 - Content pipeline | SVG conversion, validation, 24 usability drawings | M0 definition format; M2 renderer | In progress - JSON contract, validator, and five drawings complete |
 | M6 - Family content | 100 licensed drawings in 10 categories | M5 | Not started |
@@ -78,10 +78,28 @@ The second local implementation slice adds:
 Open gates after this slice:
 
 - Keep physical-device and emulator execution deferred until the device-validation phase.
-- Add Room-backed catalog summaries and generated progress previews.
+- Add generated catalog progress previews.
 - Replace full-session rewrites with the final append-only journal plus 30-action undo tail and checkpoint compaction.
-- Persist strict mode and other parent preferences with DataStore.
+- Add the remaining parent preferences and settings screen.
 - Add gradient and sparkle commands without changing the version-1 command records already shipped.
+
+### Implementation checkpoint - 25 July 2026 (catalog state and settings)
+
+The third local implementation slice adds:
+
+- Room 2.8.4 progress metadata with an exported version-1 schema and no destructive migration fallback.
+- A pure completion reducer that derives untouched, in-progress, and complete states from current replayed commands.
+- Transaction ordering that writes and syncs the command snapshot before updating the Room row that references it.
+- Live catalog progress badges, completion percentages, and recent-first ordering for active drawings.
+- Background reconciliation that backfills Room summaries from pre-database `session.acbs` files after an app update.
+- Preferences DataStore 1.2.1 for the persistent stay-within-lines setting, including optimistic UI updates.
+- Thirteen passing JVM tests and four compiled deferred instrumentation tests, including a Room upsert/Flow test.
+
+Open gates after this slice:
+
+- Generate and display saved artwork preview images instead of definition-only catalog thumbnails.
+- Add append-only command journaling and checkpoint compaction while retaining the current `ACBS` recovery reader.
+- Exercise database, DataStore, renderer, and lifecycle behavior during the deferred emulator/device phase.
 
 ### Work-item template
 
@@ -1069,4 +1087,4 @@ docs/
 | Strict mode | Stay-within-lines behavior that clips a stroke to its pointer-down region. |
 | Stroke checkpoint | Lossless raster of compacted older stroke/erase commands. |
 
-> **Next action:** Continue local implementation with Room-backed progress summaries, catalog badges/previews, DataStore preferences, and journal/checkpoint compaction. Defer `connectedDebugAndroidTest`, Fire HD 10 installation, and memory/frame evidence until the dedicated device-validation phase.
+> **Next action:** Continue local implementation with saved artwork preview generation and append-only journal/checkpoint compaction. Defer `connectedDebugAndroidTest`, Fire HD 10 installation, and memory/frame evidence until the dedicated device-validation phase.

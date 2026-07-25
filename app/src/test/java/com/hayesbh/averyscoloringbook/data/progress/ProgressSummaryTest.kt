@@ -1,0 +1,103 @@
+package com.hayesbh.averyscoloringbook.data.progress
+
+import com.hayesbh.averyscoloringbook.model.ArtworkCommand
+import com.hayesbh.averyscoloringbook.model.ArtworkSession
+import com.hayesbh.averyscoloringbook.model.DrawingDefinition
+import com.hayesbh.averyscoloringbook.model.DrawingPoint
+import com.hayesbh.averyscoloringbook.model.DrawingRegion
+import com.hayesbh.averyscoloringbook.model.DrawingViewBox
+import org.junit.Assert.assertEquals
+import org.junit.Test
+
+class ProgressSummaryTest {
+    @Test
+    fun `empty session is untouched`() {
+        val summary = calculateProgressSummary(
+            definition = definition(),
+            session = ArtworkSession.Empty,
+            updatedAtEpochMs = 100,
+        )
+
+        assertEquals(DrawingProgressState.UNTOUCHED, summary.state)
+        assertEquals(0, summary.touchedRegionCount)
+        assertEquals(0, summary.completionPercent)
+    }
+
+    @Test
+    fun `fills and region-attributed strokes count distinct touched regions`() {
+        val summary = calculateProgressSummary(
+            definition = definition(),
+            session = ArtworkSession(
+                commands = listOf(
+                    ArtworkCommand.SetRegionColor("one", 0xFFFF0000.toInt()),
+                    ArtworkCommand.AddStroke(
+                        points = listOf(DrawingPoint(10f, 10f)),
+                        color = 0xFF0000FF.toInt(),
+                        width = 36f,
+                        clippedRegionId = "two",
+                    ),
+                    ArtworkCommand.SetRegionColor("one", 0xFF00FF00.toInt()),
+                ),
+            ),
+            updatedAtEpochMs = 200,
+        )
+
+        assertEquals(DrawingProgressState.IN_PROGRESS, summary.state)
+        assertEquals(2, summary.touchedRegionCount)
+        assertEquals(66, summary.completionPercent)
+    }
+
+    @Test
+    fun `touching every region is complete`() {
+        val summary = calculateProgressSummary(
+            definition = definition(),
+            session = ArtworkSession(
+                commands = listOf(
+                    ArtworkCommand.SetRegionColor("one", 0xFFFF0000.toInt()),
+                    ArtworkCommand.SetRegionColor("two", 0xFF00FF00.toInt()),
+                    ArtworkCommand.SetRegionColor("three", 0xFF0000FF.toInt()),
+                ),
+            ),
+            updatedAtEpochMs = 300,
+        )
+
+        assertEquals(DrawingProgressState.COMPLETE, summary.state)
+        assertEquals(100, summary.completionPercent)
+    }
+
+    @Test
+    fun `clear page resets current completion`() {
+        val summary = calculateProgressSummary(
+            definition = definition(),
+            session = ArtworkSession(
+                commands = listOf(
+                    ArtworkCommand.SetRegionColor("one", 0xFFFF0000.toInt()),
+                    ArtworkCommand.ClearPage,
+                ),
+            ),
+            updatedAtEpochMs = 400,
+        )
+
+        assertEquals(DrawingProgressState.UNTOUCHED, summary.state)
+        assertEquals(0, summary.touchedRegionCount)
+    }
+
+    private fun definition() = DrawingDefinition(
+        id = "progress_test",
+        title = "Progress test",
+        viewBox = DrawingViewBox(100f, 100f),
+        regions = listOf(
+            region("one"),
+            region("two"),
+            region("three"),
+        ),
+        outlinePaths = emptyList(),
+    )
+
+    private fun region(id: String) = DrawingRegion(
+        id = id,
+        pathData = "M 0 0 L 10 0 L 10 10 L 0 10 Z",
+        defaultColor = 0xFFFFFFFF.toInt(),
+    )
+}
+
