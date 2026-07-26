@@ -111,10 +111,32 @@ class FileProgressRepositoryTest {
                 .single()
 
             assertEquals(100L, decodedCheckpoint.session.revision)
+            assertEquals(30, decodedCheckpoint.session.commands.size)
+            assertEquals(100L, decodedCheckpoint.session.checkpoint.revision)
             assertEquals(100L, decodedJournal.baseRevision)
             assertTrue(decodedJournal.records.isEmpty())
             assertFalse(decodedJournal.needsRepair)
             assertEquals(100L, storedSummary.checkpointRevision)
+            assertTrue(
+                File(root, "${definition.id}/stroke-checkpoint-100.webp").isFile,
+            )
+
+            repository.closeForTesting()
+            val reopeningRepository = FileProgressRepository.createForTesting(
+                progressRoot = root,
+                database = database,
+            )
+            try {
+                val reopened = awaitLoad(reopeningRepository, definition)
+                assertEquals(100L, reopened.session.revision)
+                assertEquals(30, reopened.session.commands.size)
+                assertEquals(100L, reopened.session.checkpoint.revision)
+                assertTrue(reopened.checkpointBitmap != null)
+                assertFalse(reopened.wasRepaired)
+                reopened.checkpointBitmap?.recycle()
+            } finally {
+                reopeningRepository.closeForTesting()
+            }
         }
     }
 

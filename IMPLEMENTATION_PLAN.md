@@ -39,7 +39,7 @@ Use this document as both the technical contract and the source for the implemen
 | M0 - Device spike | Rendering, clipping, profiling on KFTUWI | None | In progress - build complete; physical device gate pending |
 | M1 - Catalog shell | Categories, thumbnails, navigation, 250-item capacity | M0 project baseline | In progress - navigation, recent sorting, and progress badges complete; scale gate pending |
 | M2 - Core engine | Brush, fill, eraser, palette, width, undo/redo | M0 | Feature-complete locally - renderer golden and device gates pending |
-| M3 - Persistence | Journal, checkpoints, previews, recovery | M2 command model | In progress - journal, full-session checkpoints, Room summaries, previews, recovery, and autosave complete; bounded raster checkpoint pending |
+| M3 - Persistence | Journal, checkpoints, previews, recovery | M2 command model | Implemented locally - journal, bounded checkpoints/tail, Room summaries, previews, recovery, and autosave complete; device evidence deferred |
 | M4 - Effects/parent | Gradients, sparkles, settings, gate, export | M2-M3 | Not started |
 | M5 - Content pipeline | SVG conversion, validation, 24 usability drawings | M0 definition format; M2 renderer | In progress - JSON contract, validator, and five drawings complete |
 | M6 - Family content | 100 licensed drawings in 10 categories | M5 | Not started |
@@ -136,6 +136,26 @@ Open gates after this slice:
 
 - Replace the interim full-command `ACBS` checkpoint with the bounded raster/current-region checkpoint while retaining only the latest 30 undoable actions.
 - Execute repository, renderer, Room, DataStore, and lifecycle instrumentation during the deferred emulator/device phase.
+
+### Implementation checkpoint - 25 July 2026 (bounded raster checkpoint)
+
+The sixth local implementation slice completes the planned M3 storage model:
+
+- `ACBS` schema 2 checkpoint metadata with backward decoding and automatic migration of schema-1 snapshot-only progress.
+- A hard 30-action combined undo/redo window; older applied commands reduce into immutable current-region/progress state.
+- A transparent stroke checkpoint capped at 1600 pixels on its long edge, with brush, strict clipping, eraser, and clear commands flattened in canonical drawing coordinates.
+- Revision-specific lossless WebP checkpoint files so the previous checkpoint remains recoverable throughout atomic replacement and journal reset.
+- Journal replay that deterministically emits missing checkpoint deltas, allowing a process stop before raster compaction to rebuild the exact flattened layer.
+- Interactive and saved-preview rendering that draws checkpoint fills/strokes below the bounded command tail and keeps line art above both.
+- A two-bitmap repository LRU bound plus one UI-owned copy for the open drawing, avoiding catalog-wide retention of full checkpoint rasters.
+- Room publication of the last durable raster checkpoint revision and schema-compatible completion calculation across checkpoint plus tail.
+- Twenty-three passing JVM tests, including the 30-step undo boundary, schema-1 decoding, checkpoint state serialization, and journal-driven checkpoint reduction.
+- Nine compiled deferred instrumentation tests, including checkpoint pixel replay, interactive checkpoint restoration, torn-tail recovery, 100-action raster compaction, and repository reopen.
+
+Open gates after this slice:
+
+- Execute repository, renderer, Room, DataStore, lifecycle, and 30-minute memory/frame scenarios during the deferred emulator/device phase.
+- Continue product functionality with gradient and sparkle commands, then the remaining parent settings.
 
 ### Work-item template
 
@@ -737,7 +757,7 @@ files/
         ├── session.acbs
         ├── journal.acbj
         ├── region_state.json
-        ├── stroke_checkpoint.webp
+        ├── stroke-checkpoint-<revision>.webp
         ├── preview-<revision>.webp
         ├── session_meta.json
         └── tmp/
@@ -1124,4 +1144,4 @@ docs/
 | Strict mode | Stay-within-lines behavior that clips a stroke to its pointer-down region. |
 | Stroke checkpoint | Lossless raster of compacted older stroke/erase commands. |
 
-> **Next action:** Replace the full-command checkpoint with a flattened stroke/current-region checkpoint and a bounded 30-action undo tail. Defer `connectedDebugAndroidTest`, Fire HD 10 installation, and memory/frame evidence until the dedicated device-validation phase.
+> **Next action:** Add deterministic gradient and sparkle styles to fill and brush commands without changing the existing version-1 command payloads. Defer `connectedDebugAndroidTest`, Fire HD 10 installation, and memory/frame evidence until the dedicated device-validation phase.

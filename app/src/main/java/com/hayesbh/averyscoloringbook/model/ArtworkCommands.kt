@@ -1,8 +1,9 @@
 package com.hayesbh.averyscoloringbook.model
 
 const val ARTWORK_COMMAND_SCHEMA_VERSION = 1
-const val ARTWORK_SESSION_SCHEMA_VERSION = 1
+const val ARTWORK_SESSION_SCHEMA_VERSION = 2
 const val ARTWORK_MUTATION_SCHEMA_VERSION = 1
+const val MAX_UNDOABLE_ACTIONS = 30
 
 data class DrawingPoint(
     val x: Float,
@@ -44,8 +45,52 @@ sealed interface ArtworkMutation {
     data object Redo : ArtworkMutation
 }
 
+data class ArtworkCheckpointState(
+    val revision: Long = 0,
+    val regionColors: Map<String, Int> = emptyMap(),
+    val strokeTouchedRegionIds: Set<String> = emptySet(),
+    val hasVisibleStroke: Boolean = false,
+) {
+    companion object {
+        val Empty = ArtworkCheckpointState()
+    }
+}
+
+data class ArtworkCheckpointDelta(
+    val resultingRevision: Long,
+    val command: ArtworkCommand,
+)
+
+fun ArtworkCheckpointState.apply(
+    command: ArtworkCommand,
+    resultingRevision: Long,
+): ArtworkCheckpointState {
+    require(resultingRevision >= revision)
+    return when (command) {
+        is ArtworkCommand.AddStroke -> copy(
+            revision = resultingRevision,
+            strokeTouchedRegionIds = command.clippedRegionId
+                ?.let { strokeTouchedRegionIds + it }
+                ?: strokeTouchedRegionIds,
+            hasVisibleStroke = true,
+        )
+
+        is ArtworkCommand.EraseStroke -> copy(revision = resultingRevision)
+
+        is ArtworkCommand.SetRegionColor -> copy(
+            revision = resultingRevision,
+            regionColors = regionColors + (command.regionId to command.color),
+        )
+
+        ArtworkCommand.ClearPage -> ArtworkCheckpointState(
+            revision = resultingRevision,
+        )
+    }
+}
+
 data class ArtworkSession(
     val revision: Long = 0,
+    val checkpoint: ArtworkCheckpointState = ArtworkCheckpointState.Empty,
     val commands: List<ArtworkCommand> = emptyList(),
     val redoCommands: List<ArtworkCommand> = emptyList(),
 ) {

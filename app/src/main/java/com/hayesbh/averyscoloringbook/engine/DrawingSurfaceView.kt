@@ -1,6 +1,7 @@
 package com.hayesbh.averyscoloringbook.engine
 
 import android.content.Context
+import android.graphics.Bitmap
 import android.graphics.BlendMode
 import android.graphics.Canvas
 import android.graphics.Color
@@ -81,8 +82,14 @@ class DrawingSurfaceView @JvmOverloads constructor(
         strokeCap = Paint.Cap.ROUND
         strokeJoin = Paint.Join.ROUND
     }
+    private val checkpointPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        isFilterBitmap = true
+    }
 
     private var compiledDrawing: CompiledDrawing? = null
+    private var checkpointRenderer: ArtworkCheckpointRenderer? = null
+    private var checkpointBitmap: Bitmap? = null
+    private var showCheckpointStrokes: Boolean = false
     private val regionColors = mutableMapOf<String, Int>()
     private val renderedStrokes = mutableListOf<RenderedStroke>()
     private var pendingStroke: PendingStroke? = null
@@ -106,7 +113,10 @@ class DrawingSurfaceView @JvmOverloads constructor(
     fun setDrawing(definition: DrawingDefinition) {
         if (compiledDrawing?.definition?.id == definition.id) return
 
+        checkpointBitmap?.recycle()
+        checkpointBitmap = null
         compiledDrawing = compile(definition)
+        checkpointRenderer = ArtworkCheckpointRenderer(definition)
         history.restore(ArtworkSession.Empty)
         pendingStroke = null
         rebuildDerivedState()
@@ -115,7 +125,20 @@ class DrawingSurfaceView @JvmOverloads constructor(
         invalidate()
     }
 
-    fun restoreSession(session: ArtworkSession) {
+    fun restoreSession(
+        session: ArtworkSession,
+        restoredCheckpointBitmap: Bitmap? = null,
+    ) {
+        checkpointBitmap?.takeIf { it !== restoredCheckpointBitmap }?.recycle()
+        checkpointBitmap = restoredCheckpointBitmap
+        if (session.checkpoint.revision > 0 && checkpointBitmap == null) {
+            checkpointBitmap = checkpointRenderer?.createBitmap()
+        }
+        checkpointBitmap?.let { bitmap ->
+            require(checkpointRenderer?.isCompatible(bitmap) == true) {
+                "Checkpoint bitmap dimensions do not match the drawing"
+            }
+        }
         history.restore(session)
         pendingStroke = null
         rebuildDerivedState()
@@ -124,6 +147,11 @@ class DrawingSurfaceView @JvmOverloads constructor(
     }
 
     fun currentSession(): ArtworkSession = history.snapshot()
+
+    fun releaseCheckpointBitmap() {
+        checkpointBitmap?.takeUnless { it.isRecycled }?.recycle()
+        checkpointBitmap = null
+    }
 
     fun undo(): Boolean {
         pendingStroke = null
@@ -142,7 +170,13 @@ class DrawingSurfaceView @JvmOverloads constructor(
     }
 
     fun clearArtwork(): Boolean {
-        if (regionColors.isEmpty() && renderedStrokes.isEmpty()) return false
+        if (
+            regionColors.isEmpty() &&
+            renderedStrokes.isEmpty() &&
+            !showCheckpointStrokes
+        ) {
+            return false
+        }
         commit(ArtworkCommand.ClearPage)
         return true
     }
@@ -290,9 +324,22 @@ class DrawingSurfaceView @JvmOverloads constructor(
     }
 
     private fun commit(command: ArtworkCommand) {
-        val session = history.commit(command)
+        val transition = history.commitWithCheckpoint(command)
+        if (transition.checkpointDeltas.isNotEmpty()) {
+            val bitmap = checkpointBitmap
+                ?: requireNotNull(checkpointRenderer).createBitmap().also {
+                    checkpointBitmap = it
+                }
+            requireNotNull(checkpointRenderer).apply(
+                bitmap,
+                transition.checkpointDeltas,
+            )
+        }
         rebuildDerivedState()
-        sessionDidChange(session, ArtworkMutation.Commit(command))
+        sessionDidChange(
+            transition.session,
+            ArtworkMutation.Commit(command),
+        )
     }
 
     private fun sessionDidChange(
@@ -310,10 +357,14 @@ class DrawingSurfaceView @JvmOverloads constructor(
 
     private fun rebuildDerivedState() {
         val drawing = compiledDrawing ?: return
+        val session = history.snapshot()
         regionColors.clear()
+        regionColors += session.checkpoint.regionColors
         renderedStrokes.clear()
+        showCheckpointStrokes =
+            session.checkpoint.revision > 0 && checkpointBitmap != null
 
-        for (command in history.snapshot().commands) {
+        for (command in session.commands) {
             when (command) {
                 is ArtworkCommand.AddStroke -> {
                     createRenderedStroke(
@@ -346,6 +397,7 @@ class DrawingSurfaceView @JvmOverloads constructor(
                 ArtworkCommand.ClearPage -> {
                     regionColors.clear()
                     renderedStrokes.clear()
+                    showCheckpointStrokes = false
                 }
             }
         }
@@ -376,7 +428,7 @@ class DrawingSurfaceView @JvmOverloads constructor(
         drawing: CompiledDrawing,
     ) {
         val pending = pendingStroke
-        if (renderedStrokes.isEmpty() && pending == null) return
+        if (!showCheckpointStrokes && renderedStrokes.isEmpty() && pending == null) return
 
         val viewBox = drawing.definition.viewBox
         val layerSaveCount = canvas.saveLayer(
@@ -386,6 +438,16 @@ class DrawingSurfaceView @JvmOverloads constructor(
             viewBox.height,
             null,
         )
+        if (showCheckpointStrokes) {
+            checkpointBitmap?.let { bitmap ->
+                canvas.drawBitmap(
+                    bitmap,
+                    null,
+                    RectF(0f, 0f, viewBox.width, viewBox.height),
+                    checkpointPaint,
+                )
+            }
+        }
         for (stroke in renderedStrokes) {
             drawStroke(canvas, drawing, stroke)
         }

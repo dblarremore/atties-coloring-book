@@ -39,9 +39,12 @@ fun calculateProgressSummary(
     checkpointRevision: Long = 0,
 ): DrawingProgressSummary {
     val defaultColors = definition.regions.associate { it.id to it.defaultColor }
-    val currentColors = mutableMapOf<String, Int>()
-    val strokeTouchedRegions = mutableSetOf<String>()
-    var hasVisibleStroke = false
+    val currentColors = session.checkpoint.regionColors
+        .filterKeys(defaultColors::containsKey)
+        .toMutableMap()
+    val strokeTouchedRegions = session.checkpoint.strokeTouchedRegionIds
+        .filterTo(mutableSetOf(), defaultColors::containsKey)
+    var hasVisibleStroke = session.checkpoint.hasVisibleStroke
 
     for (command in session.commands) {
         when (command) {

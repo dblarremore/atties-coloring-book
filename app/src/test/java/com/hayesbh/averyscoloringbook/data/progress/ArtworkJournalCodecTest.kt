@@ -3,6 +3,7 @@ package com.hayesbh.averyscoloringbook.data.progress
 import com.hayesbh.averyscoloringbook.model.ArtworkCommand
 import com.hayesbh.averyscoloringbook.model.ArtworkMutation
 import com.hayesbh.averyscoloringbook.model.ArtworkSession
+import com.hayesbh.averyscoloringbook.model.MAX_UNDOABLE_ACTIONS
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -103,5 +104,25 @@ class ArtworkJournalCodecTest {
         assertEquals(listOf(redFill), replayed.session.commands)
         assertEquals(1, replayed.appliedRecords.size)
         assertTrue(replayed.needsRepair)
+    }
+
+    @Test
+    fun `journal replay emits checkpoint deltas beyond undo window`() {
+        val records = List(MAX_UNDOABLE_ACTIONS + 1) { index ->
+            ArtworkJournalRecord(
+                resultingRevision = index + 1L,
+                mutation = ArtworkMutation.Commit(
+                    ArtworkCommand.SetRegionColor("body", index),
+                ),
+            )
+        }
+
+        val replayed = ArtworkJournalCodec.replay(ArtworkSession.Empty, records)
+
+        assertEquals(MAX_UNDOABLE_ACTIONS, replayed.session.commands.size)
+        assertEquals(1, replayed.checkpointDeltas.size)
+        assertEquals(0, replayed.session.checkpoint.regionColors["body"])
+        assertEquals(31L, replayed.session.checkpoint.revision)
+        assertFalse(replayed.needsRepair)
     }
 }

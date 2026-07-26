@@ -495,6 +495,8 @@ private fun DrawingScreen(
             if (acceptResult) {
                 recoveredSession = result.getOrNull()
                 loadError = result.exceptionOrNull()
+            } else {
+                result.getOrNull()?.checkpointBitmap?.recycle()
             }
         }
         onDispose {
@@ -516,6 +518,7 @@ private fun DrawingScreen(
     DrawingWorkspace(
         drawing = drawing,
         initialSession = recovered.session,
+        initialCheckpointBitmap = recovered.checkpointBitmap,
         wasRepaired = recovered.wasRepaired,
         progressRepository = progressRepository,
         strictMode = strictMode,
@@ -599,6 +602,7 @@ private fun DrawingLoadScreen(
 private fun DrawingWorkspace(
     drawing: DrawingDefinition,
     initialSession: ArtworkSession,
+    initialCheckpointBitmap: android.graphics.Bitmap?,
     wasRepaired: Boolean,
     progressRepository: FileProgressRepository,
     strictMode: Boolean,
@@ -622,6 +626,14 @@ private fun DrawingWorkspace(
         )
     }
     val surfaceHolder = remember(drawing.id) { arrayOfNulls<DrawingSurfaceView>(1) }
+    DisposableEffect(drawing.id, initialCheckpointBitmap) {
+        onDispose {
+            surfaceHolder[0]?.releaseCheckpointBitmap()
+                ?: initialCheckpointBitmap
+                    ?.takeUnless { it.isRecycled }
+                    ?.recycle()
+        }
+    }
 
     if (showClearConfirmation) {
         AlertDialog(
@@ -762,7 +774,10 @@ private fun DrawingWorkspace(
                                     }
                                 }
                                 view.setDrawing(drawing)
-                                view.restoreSession(initialSession)
+                                view.restoreSession(
+                                    initialSession,
+                                    initialCheckpointBitmap,
+                                )
                             }
                         },
                         update = { view ->

@@ -38,6 +38,7 @@ object ArtworkPreviewRenderer {
     fun render(
         definition: DrawingDefinition,
         session: ArtworkSession,
+        checkpointBitmap: Bitmap? = null,
         widthPx: Int = DEFAULT_WIDTH_PX,
         heightPx: Int = DEFAULT_HEIGHT_PX,
     ): Bitmap {
@@ -60,8 +61,10 @@ object ArtworkPreviewRenderer {
                 "Invalid outline $index for ${definition.id}"
             }
         }
-        val regionColors = mutableMapOf<String, Int>()
+        val regionColors = session.checkpoint.regionColors.toMutableMap()
         val strokes = mutableListOf<PreviewStroke>()
+        var showCheckpointStrokes =
+            session.checkpoint.revision > 0 && checkpointBitmap != null
 
         for (command in session.commands) {
             when (command) {
@@ -96,6 +99,7 @@ object ArtworkPreviewRenderer {
                 ArtworkCommand.ClearPage -> {
                     regionColors.clear()
                     strokes.clear()
+                    showCheckpointStrokes = false
                 }
             }
         }
@@ -149,7 +153,7 @@ object ArtworkPreviewRenderer {
             canvas.drawPath(region.path, fillPaint)
         }
 
-        if (strokes.isNotEmpty()) {
+        if (showCheckpointStrokes || strokes.isNotEmpty()) {
             val layerSaveCount = canvas.saveLayer(
                 0f,
                 0f,
@@ -157,6 +161,20 @@ object ArtworkPreviewRenderer {
                 viewBox.height,
                 null,
             )
+            if (showCheckpointStrokes) {
+                checkpointBitmap?.let { checkpoint ->
+                    synchronized(checkpoint) {
+                        canvas.drawBitmap(
+                            checkpoint,
+                            null,
+                            RectF(0f, 0f, viewBox.width, viewBox.height),
+                            Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                                isFilterBitmap = true
+                            },
+                        )
+                    }
+                }
+            }
             for (stroke in strokes) {
                 val clippedRegion = stroke.clippedRegionId?.let(regionsById::get)
                 val clipSaveCount = if (clippedRegion != null) canvas.save() else null

@@ -2,6 +2,7 @@ package com.hayesbh.averyscoloringbook.data.progress
 
 import com.hayesbh.averyscoloringbook.engine.ArtworkHistory
 import com.hayesbh.averyscoloringbook.model.ARTWORK_MUTATION_SCHEMA_VERSION
+import com.hayesbh.averyscoloringbook.model.ArtworkCheckpointDelta
 import com.hayesbh.averyscoloringbook.model.ArtworkMutation
 import com.hayesbh.averyscoloringbook.model.ArtworkSession
 import java.io.ByteArrayInputStream
@@ -28,6 +29,7 @@ data class DecodedArtworkJournal(
 data class ReplayedArtworkJournal(
     val session: ArtworkSession,
     val appliedRecords: List<ArtworkJournalRecord>,
+    val checkpointDeltas: List<ArtworkCheckpointDelta>,
     val needsRepair: Boolean,
 )
 
@@ -143,6 +145,7 @@ object ArtworkJournalCodec {
     ): ReplayedArtworkJournal {
         val history = ArtworkHistory().apply { restore(baseSession) }
         val appliedRecords = ArrayList<ArtworkJournalRecord>(records.size)
+        val checkpointDeltas = ArrayList<ArtworkCheckpointDelta>()
         var expectedRevision = baseSession.revision + 1
 
         for (record in records) {
@@ -153,28 +156,34 @@ object ArtworkJournalCodec {
                 return ReplayedArtworkJournal(
                     session = history.snapshot(),
                     appliedRecords = appliedRecords,
+                    checkpointDeltas = checkpointDeltas,
                     needsRepair = true,
                 )
             }
-            val resultingSession = history.apply(record.mutation)
+            val transition = history.applyWithCheckpoint(record.mutation)
                 ?: return ReplayedArtworkJournal(
                     session = history.snapshot(),
                     appliedRecords = appliedRecords,
+                    checkpointDeltas = checkpointDeltas,
                     needsRepair = true,
                 )
+            val resultingSession = transition.session
             if (resultingSession.revision != record.resultingRevision) {
                 return ReplayedArtworkJournal(
                     session = history.snapshot(),
                     appliedRecords = appliedRecords,
+                    checkpointDeltas = checkpointDeltas,
                     needsRepair = true,
                 )
             }
             appliedRecords += record
+            checkpointDeltas += transition.checkpointDeltas
             expectedRevision += 1
         }
         return ReplayedArtworkJournal(
             session = history.snapshot(),
             appliedRecords = appliedRecords,
+            checkpointDeltas = checkpointDeltas,
             needsRepair = false,
         )
     }

@@ -1,8 +1,12 @@
 package com.hayesbh.averyscoloringbook.data.progress
 
 import com.hayesbh.averyscoloringbook.model.ArtworkCommand
+import com.hayesbh.averyscoloringbook.model.ArtworkCheckpointState
 import com.hayesbh.averyscoloringbook.model.ArtworkSession
 import com.hayesbh.averyscoloringbook.model.DrawingPoint
+import java.io.ByteArrayOutputStream
+import java.io.DataOutputStream
+import java.util.zip.CRC32
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertThrows
@@ -14,6 +18,12 @@ class ArtworkSessionCodecTest {
     fun `all command types and redo tail round trip`() {
         val session = ArtworkSession(
             revision = 42,
+            checkpoint = ArtworkCheckpointState(
+                revision = 12,
+                regionColors = mapOf("body" to 0xFF102030.toInt()),
+                strokeTouchedRegionIds = setOf("body", "tail"),
+                hasVisibleStroke = true,
+            ),
             commands = listOf(
                 ArtworkCommand.AddStroke(
                     points = listOf(
@@ -94,5 +104,32 @@ class ArtworkSessionCodecTest {
             ArtworkSessionCodec.decode(invalid)
         }
     }
-}
 
+    @Test
+    fun `schema one snapshot remains readable with an empty checkpoint`() {
+        val command = ArtworkCommand.SetRegionColor("body", 0xFFFF0000.toInt())
+        val payload = ArtworkSessionCodec.encodeCommand(command)
+        val checksum = CRC32().apply { update(payload) }.value.toInt()
+        val encoded = ByteArrayOutputStream().use { bytes ->
+            DataOutputStream(bytes).use { output ->
+                output.write(byteArrayOf('A'.code.toByte(), 'C'.code.toByte(), 'B'.code.toByte(), 'S'.code.toByte()))
+                output.writeInt(1)
+                output.writeUTF("legacy_fish")
+                output.writeInt(1)
+                output.writeLong(1)
+                output.writeInt(1)
+                output.writeInt(payload.size)
+                output.write(payload)
+                output.writeInt(checksum)
+                output.writeInt(0)
+            }
+            bytes.toByteArray()
+        }
+
+        val decoded = ArtworkSessionCodec.decode(encoded)
+
+        assertEquals(ArtworkCheckpointState.Empty, decoded.session.checkpoint)
+        assertEquals(listOf(command), decoded.session.commands)
+        assertFalse(decoded.needsRepair)
+    }
+}

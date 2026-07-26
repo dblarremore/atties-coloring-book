@@ -1,6 +1,7 @@
 package com.hayesbh.averyscoloringbook.data.progress
 
 import com.hayesbh.averyscoloringbook.model.ArtworkCommand
+import com.hayesbh.averyscoloringbook.model.ArtworkCheckpointState
 import com.hayesbh.averyscoloringbook.model.ArtworkSession
 import com.hayesbh.averyscoloringbook.model.DrawingDefinition
 import com.hayesbh.averyscoloringbook.model.DrawingPoint
@@ -80,6 +81,29 @@ class ProgressSummaryTest {
 
         assertEquals(DrawingProgressState.UNTOUCHED, summary.state)
         assertEquals(0, summary.touchedRegionCount)
+    }
+
+    @Test
+    fun `checkpoint state and current undo tail produce one completion result`() {
+        val summary = calculateProgressSummary(
+            definition = definition(),
+            session = ArtworkSession(
+                checkpoint = ArtworkCheckpointState(
+                    revision = 31,
+                    regionColors = mapOf("one" to 0xFFFF0000.toInt()),
+                    strokeTouchedRegionIds = setOf("two"),
+                    hasVisibleStroke = true,
+                ),
+                commands = listOf(
+                    ArtworkCommand.SetRegionColor("three", 0xFF0000FF.toInt()),
+                ),
+            ),
+            updatedAtEpochMs = 450,
+        )
+
+        assertEquals(DrawingProgressState.COMPLETE, summary.state)
+        assertEquals(3, summary.touchedRegionCount)
+        assertEquals(100, summary.completionPercent)
     }
 
     @Test

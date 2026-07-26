@@ -21,9 +21,8 @@ An offline-first Android coloring app designed for the Amazon Fire HD 10
 - Line art rendered above color
 - Host-side catalog validation
 
-Gradient and sparkle effects, parental settings, the bounded raster
-checkpoint/30-action undo tail, and the expanded content catalog are planned
-but not implemented yet.
+Gradient and sparkle effects, parental settings, and the expanded content
+catalog are planned but not implemented yet.
 
 ## Saved progress
 
@@ -33,23 +32,27 @@ writer. Journal records use canonical drawing coordinates, monotonic
 revisions, bounded payloads, and a CRC32. Each append is flushed and synced
 before Room publishes the matching catalog summary.
 
-`session.acbs` is the atomic checkpoint beneath the journal. The repository
-compacts into a synced temporary checkpoint and atomically replaces it after
-100 records or 4 MiB, then resets the journal to that checkpoint revision.
+Only the latest 30 actions remain in the undo/redo tail. Older fills collapse
+into checkpoint region state, while older brush and eraser commands flatten
+into a transparent `stroke-checkpoint-<revision>.webp` capped at 1600 pixels
+on its long edge. `session.acbs` stores that checkpoint state and the bounded
+tail. After 100 journal records or 4 MiB, the repository syncs and atomically
+replaces the checkpoint files, then resets the journal.
+
 Loading replays only complete records, preserves a damaged diagnostic copy,
 repairs a torn tail to the valid prefix, and tolerates the overlap created if
 the app stops between checkpoint replacement and journal reset. Existing
-snapshot-only saves are adopted automatically.
+schema-v1 snapshot-only saves are adopted and migrated automatically.
 
 After the durable command save finishes, a background renderer generates
 `preview-<revision>.webp` at 512×384. Room publishes that path only after the
 WebP has been synced and atomically renamed. Catalog cards fall back to the
 packaged definition preview while a current saved preview is unavailable.
 
-Room catalog summaries, saved previews, append-only journaling, and
-full-session checkpoint compaction are implemented. M3 still needs the
-memory-bounded raster checkpoint that bakes old drawing commands while
-retaining the latest 30 undoable actions.
+Room catalog summaries, saved previews, append-only journaling, bounded
+raster checkpoints, and 30-action undo/redo persistence are implemented.
+Emulator and Fire-tablet execution evidence remains intentionally deferred to
+the device-validation phase.
 
 ## Build
 

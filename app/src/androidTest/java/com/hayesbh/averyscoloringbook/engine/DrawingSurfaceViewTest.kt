@@ -9,7 +9,10 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.hayesbh.averyscoloringbook.model.DrawingDefinition
 import com.hayesbh.averyscoloringbook.model.ArtworkCommand
+import com.hayesbh.averyscoloringbook.model.ArtworkCheckpointDelta
+import com.hayesbh.averyscoloringbook.model.ArtworkCheckpointState
 import com.hayesbh.averyscoloringbook.model.ArtworkSession
+import com.hayesbh.averyscoloringbook.model.DrawingPoint
 import com.hayesbh.averyscoloringbook.model.DrawingRegion
 import com.hayesbh.averyscoloringbook.model.DrawingViewBox
 import org.junit.Assert.assertEquals
@@ -120,6 +123,101 @@ class DrawingSurfaceViewTest {
         assertEquals(Color.MAGENTA, bitmap.getPixel(200, 200))
         assertEquals(LINE_COLOR, bitmap.getPixel(400, 200))
         assertEquals(RIGHT_REGION_COLOR, bitmap.getPixel(500, 200))
+    }
+
+    @Test
+    fun savedPreviewDrawsCheckpointStrokesBelowUndoTailAndLineArt() {
+        val definition = twoRegionDrawing()
+        val checkpointRenderer = ArtworkCheckpointRenderer(definition)
+        val checkpointBitmap = checkpointRenderer.createBitmap()
+        val checkpointStroke = ArtworkCommand.AddStroke(
+            points = listOf(
+                DrawingPoint(20f, 50f),
+                DrawingPoint(180f, 50f),
+            ),
+            color = Color.MAGENTA,
+            width = 15f,
+            clippedRegionId = null,
+        )
+        checkpointRenderer.apply(
+            checkpointBitmap,
+            listOf(ArtworkCheckpointDelta(31, checkpointStroke)),
+        )
+
+        val bitmap = ArtworkPreviewRenderer.render(
+            definition = definition,
+            session = ArtworkSession(
+                revision = 32,
+                checkpoint = ArtworkCheckpointState(
+                    revision = 31,
+                    hasVisibleStroke = true,
+                ),
+                commands = listOf(
+                    ArtworkCommand.EraseStroke(
+                        points = listOf(
+                            DrawingPoint(50f, 50f),
+                            DrawingPoint(75f, 50f),
+                        ),
+                        width = 20f,
+                        clippedRegionId = null,
+                    ),
+                ),
+            ),
+            checkpointBitmap = checkpointBitmap,
+            widthPx = 800,
+            heightPx = 400,
+        )
+
+        assertEquals(Color.MAGENTA, bitmap.getPixel(200, 200))
+        assertEquals(Color.WHITE, bitmap.getPixel(300, 200))
+        assertEquals(LINE_COLOR, bitmap.getPixel(400, 200))
+        checkpointBitmap.recycle()
+    }
+
+    @Test
+    fun drawingSurfaceRestoresFlattenedCheckpointLayer() {
+        lateinit var rendered: Bitmap
+
+        InstrumentationRegistry.getInstrumentation().runOnMainSync {
+            val definition = twoRegionDrawing()
+            val checkpointRenderer = ArtworkCheckpointRenderer(definition)
+            val checkpointBitmap = checkpointRenderer.createBitmap()
+            checkpointRenderer.apply(
+                checkpointBitmap,
+                listOf(
+                    ArtworkCheckpointDelta(
+                        resultingRevision = 31,
+                        command = ArtworkCommand.AddStroke(
+                            points = listOf(
+                                DrawingPoint(20f, 50f),
+                                DrawingPoint(80f, 50f),
+                            ),
+                            color = Color.MAGENTA,
+                            width = 15f,
+                            clippedRegionId = "left",
+                        ),
+                    ),
+                ),
+            )
+            val view = measuredView()
+            view.restoreSession(
+                session = ArtworkSession(
+                    revision = 31,
+                    checkpoint = ArtworkCheckpointState(
+                        revision = 31,
+                        strokeTouchedRegionIds = setOf("left"),
+                        hasVisibleStroke = true,
+                    ),
+                ),
+                restoredCheckpointBitmap = checkpointBitmap,
+            )
+
+            rendered = render(view)
+            view.releaseCheckpointBitmap()
+        }
+
+        assertEquals(Color.MAGENTA, rendered.getPixel(200, 200))
+        assertEquals(RIGHT_REGION_COLOR, rendered.getPixel(600, 200))
     }
 
     private fun measuredView(): DrawingSurfaceView =

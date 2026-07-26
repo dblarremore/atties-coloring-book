@@ -5,8 +5,10 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.os.Handler
 import android.os.Looper
+import com.hayesbh.averyscoloringbook.engine.ArtworkCheckpointRenderer
 import com.hayesbh.averyscoloringbook.engine.ArtworkHistory
 import com.hayesbh.averyscoloringbook.engine.ArtworkPreviewRenderer
+import com.hayesbh.averyscoloringbook.model.ArtworkCheckpointDelta
 import com.hayesbh.averyscoloringbook.model.ArtworkMutation
 import com.hayesbh.averyscoloringbook.model.ArtworkSession
 import com.hayesbh.averyscoloringbook.model.DrawingDefinition
@@ -24,6 +26,7 @@ import kotlinx.coroutines.flow.map
 data class RecoveredArtworkSession(
     val session: ArtworkSession,
     val wasRepaired: Boolean,
+    val checkpointBitmap: Bitmap? = null,
 )
 
 class FileProgressRepository private constructor(
@@ -46,6 +49,13 @@ class FileProgressRepository private constructor(
     private val durableRevisions = mutableMapOf<String, Long>()
     private val durableSessions = mutableMapOf<String, ArtworkSession>()
     private val journalRecordCounts = mutableMapOf<String, Int>()
+    private val checkpointRenderers = mutableMapOf<String, ArtworkCheckpointRenderer>()
+    private val durableCheckpointBitmaps =
+        object : LinkedHashMap<String, Bitmap>(4, 0.75f, true) {
+            override fun removeEldestEntry(
+                eldest: MutableMap.MutableEntry<String, Bitmap>,
+            ): Boolean = size > MAX_DURABLE_CHECKPOINT_BITMAPS
+        }
 
     fun observeSummaries(): Flow<Map<String, DrawingProgressSummary>> =
         database.progressDao().observeAll().map { entities ->
@@ -65,8 +75,16 @@ class FileProgressRepository private constructor(
                     ) {
                         val recovered = loadBlocking(definition)
                         previewWriter.execute {
-                            runCatching {
-                                ensurePreview(definition, recovered.session)
+                            try {
+                                runCatching {
+                                    ensurePreview(
+                                        definition,
+                                        recovered.session,
+                                        recovered.checkpointBitmap,
+                                    )
+                                }
+                            } finally {
+                                recovered.checkpointBitmap?.recycle()
                             }
                         }
                     }
@@ -126,12 +144,14 @@ class FileProgressRepository private constructor(
                 session.revision
             }
             if (result.isSuccess) {
+                val checkpointBitmap = durableCheckpointBitmaps[drawingId]
                 previewWriter.execute {
                     val previewRelativePath = runCatching {
                         writePreview(
                             definition = definition,
                             session = session,
                             expectedRevision = session.revision,
+                            checkpointBitmap = checkpointBitmap,
                         )
                     }.getOrNull()
                     if (previewRelativePath != null) {
@@ -167,6 +187,7 @@ class FileProgressRepository private constructor(
             }
             durableRevisions[drawingId] = ArtworkSession.Empty.revision
             durableSessions[drawingId] = ArtworkSession.Empty
+            durableCheckpointBitmaps.remove(drawingId)
             checkpointRevisions[drawingId] = ArtworkSession.Empty.revision
             journalRecordCounts[drawingId] = 0
             return RecoveredArtworkSession(
@@ -188,6 +209,7 @@ class FileProgressRepository private constructor(
             writeSummary(definition, ArtworkSession.Empty, needsRepair = true)
             durableRevisions[drawingId] = ArtworkSession.Empty.revision
             durableSessions[drawingId] = ArtworkSession.Empty
+            durableCheckpointBitmaps.remove(drawingId)
             checkpointRevisions[drawingId] = ArtworkSession.Empty.revision
             journalRecordCounts[drawingId] = 0
             return RecoveredArtworkSession(
@@ -203,6 +225,7 @@ class FileProgressRepository private constructor(
             writeSummary(definition, ArtworkSession.Empty, needsRepair = true)
             durableRevisions[drawingId] = ArtworkSession.Empty.revision
             durableSessions[drawingId] = ArtworkSession.Empty
+            durableCheckpointBitmaps.remove(drawingId)
             checkpointRevisions[drawingId] = ArtworkSession.Empty.revision
             journalRecordCounts[drawingId] = 0
             return RecoveredArtworkSession(
@@ -221,13 +244,70 @@ class FileProgressRepository private constructor(
             writeSnapshot(definition, decodedSession.session)
         }
 
+        val renderer = checkpointRenderer(definition)
+        val checkpointLoad = loadCheckpointBitmap(
+            definition = definition,
+            revision = decodedSession.session.checkpoint.revision,
+            renderer = renderer,
+        )
+        var checkpointBitmap = checkpointLoad.bitmap
+        if (
+            checkpointLoad.wasRepaired &&
+            decodedSession.session.checkpoint.revision > 0
+        ) {
+            writeCheckpointBitmap(
+                definition = definition,
+                revision = decodedSession.session.checkpoint.revision,
+                bitmap = checkNotNull(checkpointBitmap),
+            )
+        }
         val journalRecovery = recoverJournal(
             definition = definition,
             baseSession = decodedSession.session,
         )
-        val recoveredSession = journalRecovery.session
-        val wasRepaired = decodedSession.needsRepair || journalRecovery.wasRepaired
-        checkpointRevisions[drawingId] = decodedSession.session.revision
+        if (journalRecovery.checkpointDeltas.isNotEmpty()) {
+            checkpointBitmap = checkpointBitmap
+                ?: renderer.createBitmap()
+            renderer.apply(checkpointBitmap, journalRecovery.checkpointDeltas)
+        }
+
+        val boundedTransition = ArtworkHistory()
+            .apply { restore(journalRecovery.session) }
+            .compactAppliedTail()
+        if (boundedTransition.checkpointDeltas.isNotEmpty()) {
+            checkpointBitmap = checkpointBitmap
+                ?: renderer.createBitmap()
+            renderer.apply(checkpointBitmap, boundedTransition.checkpointDeltas)
+        }
+        var recoveredSession = boundedTransition.session
+        var recoveredRecordCount = journalRecovery.recordCount
+        val representationChanged = recoveredSession != journalRecovery.session
+        if (representationChanged) {
+            if (recoveredSession.checkpoint.revision > 0) {
+                writeCheckpointBitmap(
+                    definition = definition,
+                    revision = recoveredSession.checkpoint.revision,
+                    bitmap = checkNotNull(checkpointBitmap),
+                )
+            }
+            writeSnapshot(definition, recoveredSession)
+            writeJournal(definition, recoveredSession.revision)
+            recoveredRecordCount = 0
+            deleteObsoleteCheckpoints(
+                drawingDirectory = requireNotNull(sessionFile.parentFile),
+                currentRevision = recoveredSession.checkpoint.revision,
+            )
+        }
+
+        val wasRepaired =
+            decodedSession.needsRepair ||
+                journalRecovery.wasRepaired ||
+                checkpointLoad.wasRepaired
+        checkpointRevisions[drawingId] = if (representationChanged) {
+            recoveredSession.checkpoint.revision
+        } else {
+            decodedSession.session.checkpoint.revision
+        }
         writeSummary(
             definition = definition,
             session = recoveredSession,
@@ -241,10 +321,16 @@ class FileProgressRepository private constructor(
         latestQueuedRevision[drawingId] = recoveredSession.revision
         durableRevisions[drawingId] = recoveredSession.revision
         durableSessions[drawingId] = recoveredSession
-        journalRecordCounts[drawingId] = journalRecovery.recordCount
+        if (checkpointBitmap != null) {
+            durableCheckpointBitmaps[drawingId] = checkpointBitmap
+        } else {
+            durableCheckpointBitmaps.remove(drawingId)
+        }
+        journalRecordCounts[drawingId] = recoveredRecordCount
         return RecoveredArtworkSession(
             session = recoveredSession,
             wasRepaired = wasRepaired,
+            checkpointBitmap = checkpointBitmap?.let(::copyCheckpointBitmap),
         )
     }
 
@@ -271,10 +357,14 @@ class FileProgressRepository private constructor(
         val previousSession = checkNotNull(durableSessions[drawingId]) {
             "Missing durable artwork session for $drawingId"
         }
-        val replayedSession = ArtworkHistory()
-            .apply { restore(previousSession) }
-            .apply(mutation)
-        check(replayedSession == session) {
+        val transition = checkNotNull(
+            ArtworkHistory()
+                .apply { restore(previousSession) }
+                .applyWithCheckpoint(mutation),
+        ) {
+            "Artwork mutation is not valid for revision $previousRevision"
+        }
+        check(transition.session == session) {
             "Artwork mutation does not produce revision ${session.revision}"
         }
 
@@ -295,6 +385,14 @@ class FileProgressRepository private constructor(
             mutation = mutation,
         )
         appendJournalRecord(definition, record)
+        if (transition.checkpointDeltas.isNotEmpty()) {
+            val renderer = checkpointRenderer(definition)
+            val bitmap = durableCheckpointBitmaps[drawingId]
+                ?: renderer.createBitmap().also { created ->
+                    durableCheckpointBitmaps[drawingId] = created
+                }
+            renderer.apply(bitmap, transition.checkpointDeltas)
+        }
         durableRevisions[drawingId] = session.revision
         durableSessions[drawingId] = session
         val recordCount = (journalRecordCounts[drawingId] ?: 0) + 1
@@ -358,8 +456,87 @@ class FileProgressRepository private constructor(
         return JournalRecovery(
             session = replayed.session,
             recordCount = replayed.appliedRecords.size,
+            checkpointDeltas = replayed.checkpointDeltas,
             wasRepaired = decoded.needsRepair || replayed.needsRepair,
         )
+    }
+
+    private fun checkpointRenderer(
+        definition: DrawingDefinition,
+    ): ArtworkCheckpointRenderer =
+        checkpointRenderers.getOrPut(definition.id) {
+            ArtworkCheckpointRenderer(definition)
+        }
+
+    private fun loadCheckpointBitmap(
+        definition: DrawingDefinition,
+        revision: Long,
+        renderer: ArtworkCheckpointRenderer,
+    ): CheckpointBitmapLoad {
+        if (revision == 0L) {
+            return CheckpointBitmapLoad(bitmap = null, wasRepaired = false)
+        }
+        val file = checkpointFile(definition.id, revision)
+        val bitmap = if (file.isFile) {
+            BitmapFactory.decodeFile(
+                file.absolutePath,
+                BitmapFactory.Options().apply {
+                    inMutable = true
+                    inPreferredConfig = Bitmap.Config.ARGB_8888
+                },
+            )
+        } else {
+            null
+        }
+        if (bitmap != null && renderer.isCompatible(bitmap)) {
+            return CheckpointBitmapLoad(bitmap, wasRepaired = false)
+        }
+        bitmap?.recycle()
+        if (file.exists()) preserveDamagedFile(file)
+        return CheckpointBitmapLoad(
+            bitmap = renderer.createBitmap(),
+            wasRepaired = true,
+        )
+    }
+
+    private fun copyCheckpointBitmap(bitmap: Bitmap): Bitmap =
+        synchronized(bitmap) {
+            checkNotNull(bitmap.copy(Bitmap.Config.ARGB_8888, true)) {
+                "Cannot copy checkpoint bitmap"
+            }
+        }
+
+    private fun writeCheckpointBitmap(
+        definition: DrawingDefinition,
+        revision: Long,
+        bitmap: Bitmap,
+    ) {
+        require(revision > 0)
+        val target = checkpointFile(definition.id, revision)
+        val drawingDirectory = requireNotNull(target.parentFile)
+        check(drawingDirectory.isDirectory || drawingDirectory.mkdirs()) {
+            "Cannot create checkpoint directory for ${definition.id}"
+        }
+        val temporary = File(drawingDirectory, "${target.name}.tmp")
+        try {
+            synchronized(bitmap) {
+                FileOutputStream(temporary).use { output ->
+                    check(
+                        bitmap.compress(
+                            Bitmap.CompressFormat.WEBP_LOSSLESS,
+                            CHECKPOINT_QUALITY,
+                            output,
+                        ),
+                    ) {
+                        "Cannot encode checkpoint for ${definition.id}"
+                    }
+                    output.fd.sync()
+                }
+            }
+            atomicReplace(temporary, target)
+        } finally {
+            temporary.delete()
+        }
     }
 
     private fun appendJournalRecord(
@@ -377,10 +554,24 @@ class FileProgressRepository private constructor(
         definition: DrawingDefinition,
         session: ArtworkSession,
     ) {
+        if (session.checkpoint.revision > 0) {
+            val bitmap = checkNotNull(durableCheckpointBitmaps[definition.id]) {
+                "Missing stroke bitmap for checkpoint ${session.checkpoint.revision}"
+            }
+            writeCheckpointBitmap(
+                definition = definition,
+                revision = session.checkpoint.revision,
+                bitmap = bitmap,
+            )
+        }
         writeSnapshot(definition, session)
-        checkpointRevisions[definition.id] = session.revision
+        checkpointRevisions[definition.id] = session.checkpoint.revision
         writeJournal(definition, session.revision)
         journalRecordCounts[definition.id] = 0
+        deleteObsoleteCheckpoints(
+            drawingDirectory = requireNotNull(sessionFile(definition.id).parentFile),
+            currentRevision = session.checkpoint.revision,
+        )
     }
 
     private fun writeJournal(
@@ -442,12 +633,14 @@ class FileProgressRepository private constructor(
     private fun ensurePreview(
         definition: DrawingDefinition,
         session: ArtworkSession,
+        checkpointBitmap: Bitmap?,
     ) {
         if (existingPreviewRelativePath(definition.id, session.revision) != null) return
         val previewRelativePath = writePreview(
             definition = definition,
             session = session,
             expectedRevision = session.revision,
+            checkpointBitmap = checkpointBitmap,
         ) ?: return
         writeSummary(
             definition = definition,
@@ -462,6 +655,7 @@ class FileProgressRepository private constructor(
         definition: DrawingDefinition,
         session: ArtworkSession,
         expectedRevision: Long,
+        checkpointBitmap: Bitmap?,
     ): String? {
         val queuedRevision = latestQueuedRevision[definition.id] ?: expectedRevision
         if (queuedRevision != expectedRevision) return null
@@ -472,7 +666,23 @@ class FileProgressRepository private constructor(
             "Cannot create preview directory for ${definition.id}"
         }
         val temporary = File(drawingDirectory, "${target.name}.tmp")
-        val bitmap = ArtworkPreviewRenderer.render(definition, session)
+        val bitmap = if (checkpointBitmap != null) {
+            synchronized(checkpointBitmap) {
+                val latestRevision =
+                    latestQueuedRevision[definition.id] ?: expectedRevision
+                if (latestRevision != expectedRevision) return null
+                ArtworkPreviewRenderer.render(
+                    definition = definition,
+                    session = session,
+                    checkpointBitmap = checkpointBitmap,
+                )
+            }
+        } else {
+            ArtworkPreviewRenderer.render(
+                definition = definition,
+                session = session,
+            )
+        }
         try {
             FileOutputStream(temporary).use { output ->
                 check(
@@ -538,6 +748,12 @@ class FileProgressRepository private constructor(
     private fun journalFile(drawingId: String): File =
         File(File(progressRoot, drawingId), JOURNAL_FILE_NAME)
 
+    private fun checkpointFile(drawingId: String, revision: Long): File =
+        File(
+            File(progressRoot, drawingId),
+            "$CHECKPOINT_FILE_PREFIX$revision$CHECKPOINT_FILE_SUFFIX",
+        )
+
     private fun previewFile(drawingId: String, revision: Long): File =
         File(
             File(progressRoot, drawingId),
@@ -563,6 +779,27 @@ class FileProgressRepository private constructor(
                 file != currentPreview &&
                     file.name.startsWith(PREVIEW_FILE_PREFIX) &&
                     file.name.endsWith(PREVIEW_FILE_SUFFIX)
+            }
+            ?.forEach(File::delete)
+    }
+
+    private fun deleteObsoleteCheckpoints(
+        drawingDirectory: File,
+        currentRevision: Long,
+    ) {
+        val currentCheckpoint = if (currentRevision > 0) {
+            File(
+                drawingDirectory,
+                "$CHECKPOINT_FILE_PREFIX$currentRevision$CHECKPOINT_FILE_SUFFIX",
+            )
+        } else {
+            null
+        }
+        drawingDirectory.listFiles()
+            ?.filter { file ->
+                file != currentCheckpoint &&
+                    file.name.startsWith(CHECKPOINT_FILE_PREFIX) &&
+                    file.name.endsWith(CHECKPOINT_FILE_SUFFIX)
             }
             ?.forEach(File::delete)
     }
@@ -605,6 +842,10 @@ class FileProgressRepository private constructor(
         private const val JOURNAL_FILE_NAME = "journal.acbj"
         private const val JOURNAL_COMPACTION_RECORD_COUNT = 100
         private const val JOURNAL_COMPACTION_BYTES = 4L * 1024L * 1024L
+        private const val CHECKPOINT_FILE_PREFIX = "stroke-checkpoint-"
+        private const val CHECKPOINT_FILE_SUFFIX = ".webp"
+        private const val CHECKPOINT_QUALITY = 100
+        private const val MAX_DURABLE_CHECKPOINT_BITMAPS = 2
         private const val PREVIEW_FILE_PREFIX = "preview-"
         private const val PREVIEW_FILE_SUFFIX = ".webp"
         private const val PREVIEW_QUALITY = 100
@@ -637,11 +878,21 @@ class FileProgressRepository private constructor(
         worker.awaitTermination(5, TimeUnit.SECONDS)
         previewReader.awaitTermination(5, TimeUnit.SECONDS)
         previewWriter.awaitTermination(5, TimeUnit.SECONDS)
+        durableCheckpointBitmaps.values.forEach { bitmap ->
+            bitmap.takeUnless { it.isRecycled }?.recycle()
+        }
+        durableCheckpointBitmaps.clear()
     }
 
     private data class JournalRecovery(
         val session: ArtworkSession,
         val recordCount: Int,
+        val checkpointDeltas: List<ArtworkCheckpointDelta> = emptyList(),
+        val wasRepaired: Boolean,
+    )
+
+    private data class CheckpointBitmapLoad(
+        val bitmap: Bitmap?,
         val wasRepaired: Boolean,
     )
 }

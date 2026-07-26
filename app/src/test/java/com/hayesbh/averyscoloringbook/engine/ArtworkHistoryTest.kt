@@ -2,6 +2,7 @@ package com.hayesbh.averyscoloringbook.engine
 
 import com.hayesbh.averyscoloringbook.model.ArtworkCommand
 import com.hayesbh.averyscoloringbook.model.ArtworkMutation
+import com.hayesbh.averyscoloringbook.model.MAX_UNDOABLE_ACTIONS
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -65,5 +66,30 @@ class ArtworkHistoryTest {
             listOf(redFill),
             history.apply(ArtworkMutation.Redo)?.commands,
         )
+    }
+
+    @Test
+    fun `history flattens old commands and retains exactly thirty undo steps`() {
+        val history = ArtworkHistory()
+        var lastTransition: ArtworkHistoryTransition? = null
+        repeat(MAX_UNDOABLE_ACTIONS + 1) { index ->
+            lastTransition = history.commitWithCheckpoint(
+                ArtworkCommand.SetRegionColor("body", index),
+            )
+        }
+
+        val transition = requireNotNull(lastTransition)
+        assertEquals(MAX_UNDOABLE_ACTIONS, transition.session.commands.size)
+        assertEquals(1, transition.checkpointDeltas.size)
+        assertEquals(0, transition.session.checkpoint.regionColors["body"])
+
+        repeat(MAX_UNDOABLE_ACTIONS) {
+            assertTrue(history.undo() != null)
+        }
+        assertNull(history.undo())
+        repeat(MAX_UNDOABLE_ACTIONS) {
+            assertTrue(history.redo() != null)
+        }
+        assertNull(history.redo())
     }
 }

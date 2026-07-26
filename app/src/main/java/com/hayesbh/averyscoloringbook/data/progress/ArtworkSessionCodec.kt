@@ -2,6 +2,7 @@ package com.hayesbh.averyscoloringbook.data.progress
 
 import com.hayesbh.averyscoloringbook.model.ARTWORK_COMMAND_SCHEMA_VERSION
 import com.hayesbh.averyscoloringbook.model.ARTWORK_SESSION_SCHEMA_VERSION
+import com.hayesbh.averyscoloringbook.model.ArtworkCheckpointState
 import com.hayesbh.averyscoloringbook.model.ArtworkCommand
 import com.hayesbh.averyscoloringbook.model.ArtworkSession
 import com.hayesbh.averyscoloringbook.model.DrawingPoint
@@ -29,6 +30,7 @@ object ArtworkSessionCodec {
     private const val TYPE_CLEAR_PAGE = 4
 
     private const val MAX_COMMANDS_PER_LIST = 100_000
+    private const val MAX_CHECKPOINT_REGIONS = 100_000
     private const val MAX_POINTS_PER_STROKE = 100_000
     private const val MAX_RECORD_BYTES = 4 * 1024 * 1024
 
@@ -40,6 +42,7 @@ object ArtworkSessionCodec {
         require(drawingId.isNotBlank())
         require(contentVersion > 0)
         require(session.revision >= 0)
+        require(session.checkpoint.revision in 0..session.revision)
         require(session.commands.size <= MAX_COMMANDS_PER_LIST)
         require(session.redoCommands.size <= MAX_COMMANDS_PER_LIST)
 
@@ -50,6 +53,7 @@ object ArtworkSessionCodec {
                 output.writeUTF(drawingId)
                 output.writeInt(contentVersion)
                 output.writeLong(session.revision)
+                output.writeCheckpoint(session.checkpoint)
                 writeCommandList(output, session.commands)
                 writeCommandList(output, session.redoCommands)
             }
@@ -64,7 +68,7 @@ object ArtworkSessionCodec {
             require(magic.contentEquals(MAGIC)) { "Invalid artwork session magic" }
 
             val sessionSchema = input.readInt()
-            require(sessionSchema == ARTWORK_SESSION_SCHEMA_VERSION) {
+            require(sessionSchema in 1..ARTWORK_SESSION_SCHEMA_VERSION) {
                 "Unsupported artwork session schema $sessionSchema"
             }
 
@@ -74,6 +78,11 @@ object ArtworkSessionCodec {
             require(drawingId.isNotBlank()) { "Drawing id is empty" }
             require(contentVersion > 0) { "Content version must be positive" }
             require(revision >= 0) { "Revision cannot be negative" }
+            val checkpoint = if (sessionSchema >= 2) {
+                input.readCheckpoint(revision)
+            } else {
+                ArtworkCheckpointState.Empty
+            }
 
             val commandResult = readCommandList(input)
             if (commandResult.needsRepair) {
@@ -82,6 +91,7 @@ object ArtworkSessionCodec {
                     contentVersion = contentVersion,
                     session = ArtworkSession(
                         revision = revision,
+                        checkpoint = checkpoint,
                         commands = commandResult.commands,
                     ),
                     needsRepair = true,
@@ -95,6 +105,7 @@ object ArtworkSessionCodec {
                 contentVersion = contentVersion,
                 session = ArtworkSession(
                     revision = revision,
+                    checkpoint = checkpoint,
                     commands = commandResult.commands,
                     redoCommands = redoResult.commands,
                 ),
@@ -115,6 +126,58 @@ object ArtworkSessionCodec {
             output.write(payload)
             output.writeInt(checksum)
         }
+    }
+
+    private fun DataOutputStream.writeCheckpoint(
+        checkpoint: ArtworkCheckpointState,
+    ) {
+        require(checkpoint.regionColors.size <= MAX_CHECKPOINT_REGIONS)
+        require(checkpoint.strokeTouchedRegionIds.size <= MAX_CHECKPOINT_REGIONS)
+        writeLong(checkpoint.revision)
+        writeInt(checkpoint.regionColors.size)
+        for ((regionId, color) in checkpoint.regionColors.toSortedMap()) {
+            require(regionId.isNotBlank())
+            writeUTF(regionId)
+            writeInt(color)
+        }
+        writeInt(checkpoint.strokeTouchedRegionIds.size)
+        for (regionId in checkpoint.strokeTouchedRegionIds.sorted()) {
+            require(regionId.isNotBlank())
+            writeUTF(regionId)
+        }
+        writeBoolean(checkpoint.hasVisibleStroke)
+    }
+
+    private fun DataInputStream.readCheckpoint(
+        sessionRevision: Long,
+    ): ArtworkCheckpointState {
+        val checkpointRevision = readLong()
+        require(checkpointRevision in 0..sessionRevision)
+
+        val colorCount = readInt()
+        require(colorCount in 0..MAX_CHECKPOINT_REGIONS)
+        val regionColors = LinkedHashMap<String, Int>(colorCount.coerceAtMost(1_000))
+        repeat(colorCount) {
+            val regionId = readUTF().also { require(it.isNotBlank()) }
+            require(regionColors.put(regionId, readInt()) == null) {
+                "Duplicate checkpoint region color"
+            }
+        }
+
+        val touchedCount = readInt()
+        require(touchedCount in 0..MAX_CHECKPOINT_REGIONS)
+        val touchedRegions = LinkedHashSet<String>(touchedCount.coerceAtMost(1_000))
+        repeat(touchedCount) {
+            require(touchedRegions.add(readUTF().also { require(it.isNotBlank()) })) {
+                "Duplicate checkpoint touched region"
+            }
+        }
+        return ArtworkCheckpointState(
+            revision = checkpointRevision,
+            regionColors = regionColors,
+            strokeTouchedRegionIds = touchedRegions,
+            hasVisibleStroke = readBoolean(),
+        )
     }
 
     private fun readCommandList(input: DataInputStream): CommandListResult {
