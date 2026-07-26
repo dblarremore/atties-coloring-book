@@ -1,0 +1,231 @@
+package com.hayesbh.averyscoloringbook.engine
+
+import android.graphics.Bitmap
+import android.graphics.BlendMode
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.Matrix
+import android.graphics.Paint
+import android.graphics.Path
+import android.graphics.RectF
+import androidx.core.graphics.PathParser
+import androidx.core.graphics.createBitmap
+import com.hayesbh.averyscoloringbook.model.ArtworkCommand
+import com.hayesbh.averyscoloringbook.model.ArtworkSession
+import com.hayesbh.averyscoloringbook.model.DrawingDefinition
+import com.hayesbh.averyscoloringbook.model.DrawingPoint
+
+/**
+ * Replays a saved session into a small catalog bitmap. It deliberately shares
+ * the interactive renderer's draw order: definition fills, stroke-only layer,
+ * then line art.
+ */
+object ArtworkPreviewRenderer {
+    private data class CompiledRegion(
+        val id: String,
+        val path: Path,
+        val defaultColor: Int,
+    )
+
+    private data class PreviewStroke(
+        val path: Path,
+        val color: Int,
+        val width: Float,
+        val clippedRegionId: String?,
+        val erasing: Boolean,
+    )
+
+    fun render(
+        definition: DrawingDefinition,
+        session: ArtworkSession,
+        widthPx: Int = DEFAULT_WIDTH_PX,
+        heightPx: Int = DEFAULT_HEIGHT_PX,
+    ): Bitmap {
+        require(widthPx > 0 && heightPx > 0)
+
+        val regions = definition.regions.map { region ->
+            CompiledRegion(
+                id = region.id,
+                path = requireNotNull(
+                    PathParser.createPathFromPathData(region.pathData),
+                ) {
+                    "Invalid path for ${definition.id}/${region.id}"
+                },
+                defaultColor = region.defaultColor,
+            )
+        }
+        val regionsById = regions.associateBy(CompiledRegion::id)
+        val outlines = definition.outlinePaths.mapIndexed { index, pathData ->
+            requireNotNull(PathParser.createPathFromPathData(pathData)) {
+                "Invalid outline $index for ${definition.id}"
+            }
+        }
+        val regionColors = mutableMapOf<String, Int>()
+        val strokes = mutableListOf<PreviewStroke>()
+
+        for (command in session.commands) {
+            when (command) {
+                is ArtworkCommand.AddStroke -> {
+                    createStroke(
+                        points = command.points,
+                        color = command.color,
+                        width = command.width,
+                        clippedRegionId = command.clippedRegionId,
+                        erasing = false,
+                        regionsById = regionsById,
+                    )?.let(strokes::add)
+                }
+
+                is ArtworkCommand.EraseStroke -> {
+                    createStroke(
+                        points = command.points,
+                        color = Color.TRANSPARENT,
+                        width = command.width,
+                        clippedRegionId = command.clippedRegionId,
+                        erasing = true,
+                        regionsById = regionsById,
+                    )?.let(strokes::add)
+                }
+
+                is ArtworkCommand.SetRegionColor -> {
+                    if (command.regionId in regionsById) {
+                        regionColors[command.regionId] = command.color
+                    }
+                }
+
+                ArtworkCommand.ClearPage -> {
+                    regionColors.clear()
+                    strokes.clear()
+                }
+            }
+        }
+
+        val bitmap = createBitmap(widthPx, heightPx, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(bitmap)
+        canvas.drawColor(PAGE_SURROUND_COLOR)
+
+        val viewBox = definition.viewBox
+        val placement = calculateViewportPlacement(
+            viewWidth = widthPx.toFloat(),
+            viewHeight = heightPx.toFloat(),
+            contentWidth = viewBox.width,
+            contentHeight = viewBox.height,
+        )
+        val transform = Matrix().apply {
+            setRectToRect(
+                RectF(0f, 0f, viewBox.width, viewBox.height),
+                RectF(
+                    placement.left,
+                    placement.top,
+                    placement.left + placement.width,
+                    placement.top + placement.height,
+                ),
+                Matrix.ScaleToFit.FILL,
+            )
+        }
+
+        val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.FILL
+        }
+        val strokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+            strokeCap = Paint.Cap.ROUND
+            strokeJoin = Paint.Join.ROUND
+        }
+        val outlinePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = LINE_COLOR
+            style = Paint.Style.STROKE
+            strokeCap = Paint.Cap.ROUND
+            strokeJoin = Paint.Join.ROUND
+        }
+
+        canvas.save()
+        canvas.concat(transform)
+        canvas.clipRect(0f, 0f, viewBox.width, viewBox.height)
+        canvas.drawColor(Color.WHITE)
+
+        for (region in regions) {
+            fillPaint.color = regionColors[region.id] ?: region.defaultColor
+            canvas.drawPath(region.path, fillPaint)
+        }
+
+        if (strokes.isNotEmpty()) {
+            val layerSaveCount = canvas.saveLayer(
+                0f,
+                0f,
+                viewBox.width,
+                viewBox.height,
+                null,
+            )
+            for (stroke in strokes) {
+                val clippedRegion = stroke.clippedRegionId?.let(regionsById::get)
+                val clipSaveCount = if (clippedRegion != null) canvas.save() else null
+                if (clippedRegion != null) {
+                    canvas.clipPath(clippedRegion.path)
+                }
+
+                strokePaint.color = stroke.color
+                strokePaint.strokeWidth = stroke.width
+                strokePaint.blendMode = if (stroke.erasing) BlendMode.CLEAR else null
+                canvas.drawPath(stroke.path, strokePaint)
+
+                if (clipSaveCount != null) {
+                    canvas.restoreToCount(clipSaveCount)
+                }
+            }
+            strokePaint.blendMode = null
+            canvas.restoreToCount(layerSaveCount)
+        }
+
+        outlinePaint.strokeWidth = OUTLINE_WIDTH
+        for (region in regions) {
+            canvas.drawPath(region.path, outlinePaint)
+        }
+        outlinePaint.strokeWidth = DETAIL_OUTLINE_WIDTH
+        for (outline in outlines) {
+            canvas.drawPath(outline, outlinePaint)
+        }
+        canvas.restore()
+        return bitmap
+    }
+
+    private fun createStroke(
+        points: List<DrawingPoint>,
+        color: Int,
+        width: Float,
+        clippedRegionId: String?,
+        erasing: Boolean,
+        regionsById: Map<String, CompiledRegion>,
+    ): PreviewStroke? {
+        if (points.isEmpty()) return null
+        if (clippedRegionId != null && clippedRegionId !in regionsById) return null
+        val first = points.first()
+        val path = Path().apply {
+            moveTo(first.x, first.y)
+            if (points.size == 1) {
+                lineTo(first.x + DOT_EPSILON, first.y)
+            } else {
+                for (index in 1 until points.size) {
+                    val point = points[index]
+                    lineTo(point.x, point.y)
+                }
+            }
+        }
+        return PreviewStroke(
+            path = path,
+            color = color,
+            width = width,
+            clippedRegionId = clippedRegionId,
+            erasing = erasing,
+        )
+    }
+
+    const val DEFAULT_WIDTH_PX = 512
+    const val DEFAULT_HEIGHT_PX = 384
+
+    private const val OUTLINE_WIDTH = 14f
+    private const val DETAIL_OUTLINE_WIDTH = 11f
+    private const val DOT_EPSILON = 0.1f
+    private val PAGE_SURROUND_COLOR = 0xFFFFF8EF.toInt()
+    private val LINE_COLOR = 0xFF2D2A32.toInt()
+}

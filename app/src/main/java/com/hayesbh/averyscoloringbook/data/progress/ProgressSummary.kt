@@ -19,6 +19,7 @@ data class DrawingProgressSummary(
     val actionCount: Long,
     val state: DrawingProgressState,
     val needsRepair: Boolean,
+    val previewRelativePath: String?,
 ) {
     val completionPercent: Int
         get() = if (totalProgressRegionCount == 0) {
@@ -33,6 +34,7 @@ fun calculateProgressSummary(
     session: ArtworkSession,
     updatedAtEpochMs: Long,
     needsRepair: Boolean = false,
+    previewRelativePath: String? = null,
 ): DrawingProgressSummary {
     val defaultColors = definition.regions.associate { it.id to it.defaultColor }
     val currentColors = mutableMapOf<String, Int>()
@@ -88,6 +90,7 @@ fun calculateProgressSummary(
         actionCount = session.commands.size.toLong(),
         state = state,
         needsRepair = needsRepair,
+        previewRelativePath = previewRelativePath,
     )
 }
 
@@ -102,7 +105,7 @@ fun DrawingProgressSummary.toEntity(
     totalProgressRegionCount = totalProgressRegionCount,
     actionCount = actionCount,
     checkpointRevision = 0,
-    previewRelativePath = null,
+    previewRelativePath = previewRelativePath,
     state = state.name,
     needsRepair = needsRepair,
 )
@@ -118,5 +121,5 @@ fun DrawingProgressEntity.toSummary(): DrawingProgressSummary =
         state = runCatching { DrawingProgressState.valueOf(state) }
             .getOrDefault(DrawingProgressState.UNTOUCHED),
         needsRepair = needsRepair,
+        previewRelativePath = previewRelativePath,
     )
-

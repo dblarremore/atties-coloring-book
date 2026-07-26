@@ -2,6 +2,7 @@ package com.hayesbh.averyscoloringbook.ui
 
 import android.view.View
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -58,6 +59,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -163,6 +166,7 @@ fun AverysColoringBookApp() {
         CatalogScreen(
             catalog = catalog,
             summaries = summaries,
+            progressRepository = progressRepository,
             onDrawingSelected = { selectedDrawingId = it.id },
         )
     } else {
@@ -207,6 +211,7 @@ private fun CatalogLoadError(error: Throwable?) {
 private fun CatalogScreen(
     catalog: DrawingCatalog,
     summaries: Map<String, DrawingProgressSummary>,
+    progressRepository: FileProgressRepository,
     onDrawingSelected: (DrawingCatalogEntry) -> Unit,
 ) {
     val categories = remember(catalog.entries) {
@@ -289,6 +294,7 @@ private fun CatalogScreen(
                         entry = entry,
                         drawing = drawing,
                         summary = summaries[entry.id],
+                        progressRepository = progressRepository,
                         onClick = { onDrawingSelected(entry) },
                     )
                 }
@@ -325,6 +331,7 @@ private fun DrawingCatalogCard(
     entry: DrawingCatalogEntry,
     drawing: DrawingDefinition,
     summary: DrawingProgressSummary?,
+    progressRepository: FileProgressRepository,
     onClick: () -> Unit,
 ) {
     Card(
@@ -335,8 +342,10 @@ private fun DrawingCatalogCard(
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
         elevation = CardDefaults.cardElevation(defaultElevation = 4.dp),
     ) {
-        DrawingPreview(
+        SavedDrawingPreview(
             drawing = drawing,
+            summary = summary,
+            progressRepository = progressRepository,
             modifier = Modifier
                 .fillMaxWidth()
                 .weight(1f)
@@ -362,6 +371,52 @@ private fun DrawingCatalogCard(
             }
             ProgressBadge(summary)
         }
+    }
+}
+
+@Composable
+private fun SavedDrawingPreview(
+    drawing: DrawingDefinition,
+    summary: DrawingProgressSummary?,
+    progressRepository: FileProgressRepository,
+    modifier: Modifier = Modifier,
+) {
+    val relativePath = summary?.previewRelativePath
+    var savedPreview by remember(relativePath, summary?.updatedAtEpochMs) {
+        mutableStateOf<android.graphics.Bitmap?>(null)
+    }
+
+    DisposableEffect(
+        relativePath,
+        summary?.updatedAtEpochMs,
+        progressRepository,
+    ) {
+        var acceptResult = true
+        if (relativePath != null) {
+            progressRepository.loadPreviewAsync(relativePath) { result ->
+                if (acceptResult) {
+                    savedPreview = result.getOrNull()
+                }
+            }
+        }
+        onDispose {
+            acceptResult = false
+        }
+    }
+
+    val preview = savedPreview
+    if (preview == null) {
+        DrawingPreview(
+            drawing = drawing,
+            modifier = modifier,
+        )
+    } else {
+        Image(
+            bitmap = preview.asImageBitmap(),
+            contentDescription = null,
+            contentScale = ContentScale.Fit,
+            modifier = modifier,
+        )
     }
 }
 

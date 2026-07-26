@@ -82,6 +82,21 @@ class ProgressSummaryTest {
         assertEquals(0, summary.touchedRegionCount)
     }
 
+    @Test
+    fun `preview metadata survives Room entity mapping`() {
+        val summary = calculateProgressSummary(
+            definition = definition(),
+            session = ArtworkSession.Empty,
+            updatedAtEpochMs = 500,
+            previewRelativePath = "progress_test/preview.webp",
+        )
+
+        val restored = summary.toEntity().toSummary()
+
+        assertEquals("progress_test/preview.webp", restored.previewRelativePath)
+        assertEquals(summary, restored)
+    }
+
     private fun definition() = DrawingDefinition(
         id = "progress_test",
         title = "Progress test",
@@ -100,4 +115,3 @@ class ProgressSummaryTest {
         defaultColor = 0xFFFFFFFF.toInt(),
     )
 }
-

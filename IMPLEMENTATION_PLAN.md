@@ -39,7 +39,7 @@ Use this document as both the technical contract and the source for the implemen
 | M0 - Device spike | Rendering, clipping, profiling on KFTUWI | None | In progress - build complete; physical device gate pending |
 | M1 - Catalog shell | Categories, thumbnails, navigation, 250-item capacity | M0 project baseline | In progress - navigation, recent sorting, and progress badges complete; scale gate pending |
 | M2 - Core engine | Brush, fill, eraser, palette, width, undo/redo | M0 | Feature-complete locally - renderer golden and device gates pending |
-| M3 - Persistence | Journal, checkpoints, previews, recovery | M2 command model | In progress - atomic snapshots, Room summaries, recovery, and autosave complete |
+| M3 - Persistence | Journal, checkpoints, previews, recovery | M2 command model | In progress - snapshots, Room summaries, previews, recovery, and autosave complete; journal/checkpoint pending |
 | M4 - Effects/parent | Gradients, sparkles, settings, gate, export | M2-M3 | Not started |
 | M5 - Content pipeline | SVG conversion, validation, 24 usability drawings | M0 definition format; M2 renderer | In progress - JSON contract, validator, and five drawings complete |
 | M6 - Family content | 100 licensed drawings in 10 categories | M5 | Not started |
@@ -97,9 +97,26 @@ The third local implementation slice adds:
 
 Open gates after this slice:
 
-- Generate and display saved artwork preview images instead of definition-only catalog thumbnails.
 - Add append-only command journaling and checkpoint compaction while retaining the current `ACBS` recovery reader.
 - Exercise database, DataStore, renderer, and lifecycle behavior during the deferred emulator/device phase.
+
+### Implementation checkpoint - 25 July 2026 (saved previews)
+
+The fourth local implementation slice adds:
+
+- A shared offscreen renderer that replays region fills, brush strokes, erasures, strict clips, clear commands, and line-art overlays into a 512 × 384 bitmap.
+- Lossless WebP previews written with `fsync` and atomic rename after the command snapshot and summary are already durable.
+- Revision-specific preview filenames, stale-render suppression, and cleanup of superseded preview revisions.
+- Dedicated preview writer and reader executors so preview work cannot block command durability or drawing load.
+- Room metadata publication only after the referenced WebP is stable, plus startup backfill for sessions created before previews existed.
+- Asynchronous catalog image decoding with definition-only fallback and no network/image-loader dependency.
+- Fourteen passing JVM tests and five compiled deferred instrumentation tests, including saved-preview pixel replay.
+
+Open gates after this slice:
+
+- Implement append-only journal records and bounded checkpoint compaction.
+- Generate migration/recovery tests that cross snapshot, journal, and checkpoint boundaries.
+- Execute renderer and lifecycle tests during the deferred emulator/device phase.
 
 ### Work-item template
 
@@ -701,7 +718,7 @@ files/
         ├── journal.acbj
         ├── region_state.json
         ├── stroke_checkpoint.webp
-        ├── preview.webp
+        ├── preview-<revision>.webp
         ├── session_meta.json
         └── tmp/
 ```
@@ -1087,4 +1104,4 @@ docs/
 | Strict mode | Stay-within-lines behavior that clips a stroke to its pointer-down region. |
 | Stroke checkpoint | Lossless raster of compacted older stroke/erase commands. |
 
-> **Next action:** Continue local implementation with saved artwork preview generation and append-only journal/checkpoint compaction. Defer `connectedDebugAndroidTest`, Fire HD 10 installation, and memory/frame evidence until the dedicated device-validation phase.
+> **Next action:** Continue local implementation with append-only journal records, bounded undo-tail retention, and checkpoint compaction. Defer `connectedDebugAndroidTest`, Fire HD 10 installation, and memory/frame evidence until the dedicated device-validation phase.

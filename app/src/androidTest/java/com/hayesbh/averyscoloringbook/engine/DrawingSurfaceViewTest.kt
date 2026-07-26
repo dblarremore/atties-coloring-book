@@ -8,6 +8,8 @@ import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.hayesbh.averyscoloringbook.model.DrawingDefinition
+import com.hayesbh.averyscoloringbook.model.ArtworkCommand
+import com.hayesbh.averyscoloringbook.model.ArtworkSession
 import com.hayesbh.averyscoloringbook.model.DrawingRegion
 import com.hayesbh.averyscoloringbook.model.DrawingViewBox
 import org.junit.Assert.assertEquals
@@ -98,6 +100,24 @@ class DrawingSurfaceViewTest {
         }
 
         assertEquals(Color.WHITE, bitmap.getPixel(300, 200))
+        assertEquals(LINE_COLOR, bitmap.getPixel(400, 200))
+        assertEquals(RIGHT_REGION_COLOR, bitmap.getPixel(500, 200))
+    }
+
+    @Test
+    fun savedPreviewReplaysFillAndLineArt() {
+        val bitmap = ArtworkPreviewRenderer.render(
+            definition = twoRegionDrawing(),
+            session = ArtworkSession(
+                commands = listOf(
+                    ArtworkCommand.SetRegionColor("left", Color.MAGENTA),
+                ),
+            ),
+            widthPx = 800,
+            heightPx = 400,
+        )
+
+        assertEquals(Color.MAGENTA, bitmap.getPixel(200, 200))
         assertEquals(LINE_COLOR, bitmap.getPixel(400, 200))
         assertEquals(RIGHT_REGION_COLOR, bitmap.getPixel(500, 200))
     }

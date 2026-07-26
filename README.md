@@ -16,13 +16,14 @@ An offline-first Android coloring app designed for the Amazon Fire HD 10
 - CRC-checked recovery from a truncated final command
 - Room-backed `New`, percentage, and completed catalog badges
 - Recently updated in-progress drawings sorted before untouched drawings
+- Saved-artwork WebP previews displayed in catalog cards
 - Persistent stay-within-lines preference using DataStore
 - Line art rendered above color
 - Host-side catalog validation
 
-Gradient and sparkle effects, rendered catalog progress previews, parental
-settings, journal checkpoint compaction, and the expanded content catalog are
-planned but not implemented yet.
+Gradient and sparkle effects, parental settings, journal checkpoint
+compaction, and the expanded content catalog are planned but not implemented
+yet.
 
 ## Saved progress
 
@@ -32,10 +33,14 @@ written to `files/progress/<drawing-id>/session.acbs` using a temporary file,
 an `fsync`, and an atomic replacement. Each command record has a CRC32 so a
 damaged final record can be discarded while preserving the valid prefix.
 
+After the durable command save finishes, a background renderer generates
+`preview-<revision>.webp` at 512×384. Room publishes that path only after the
+WebP has been synced and atomically renamed. Catalog cards fall back to the
+packaged definition preview while a current saved preview is unavailable.
+
 This is the first persistence layer. The implementation plan's Room catalog
-summary is now implemented and schema-exported. The append-only journal,
-preview image, and old-command checkpoint compaction are still required before
-M3 is complete.
+summary and saved preview are now implemented. The append-only journal and
+old-command checkpoint compaction are still required before M3 is complete.
 
 ## Build
 

@@ -1,8 +1,11 @@
 package com.hayesbh.averyscoloringbook.data.progress
 
 import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.os.Handler
 import android.os.Looper
+import com.hayesbh.averyscoloringbook.engine.ArtworkPreviewRenderer
 import com.hayesbh.averyscoloringbook.model.ArtworkSession
 import com.hayesbh.averyscoloringbook.model.DrawingDefinition
 import java.io.File
@@ -27,6 +30,12 @@ class FileProgressRepository private constructor(
     private val worker = Executors.newSingleThreadExecutor { runnable ->
         Thread(runnable, "coloring-progress").apply { isDaemon = true }
     }
+    private val previewReader = Executors.newFixedThreadPool(2) { runnable ->
+        Thread(runnable, "coloring-preview-reader").apply { isDaemon = true }
+    }
+    private val previewWriter = Executors.newSingleThreadExecutor { runnable ->
+        Thread(runnable, "coloring-preview-writer").apply { isDaemon = true }
+    }
     private val mainHandler = Handler(Looper.getMainLooper())
     private val latestQueuedRevision = ConcurrentHashMap<String, Long>()
 
@@ -43,10 +52,28 @@ class FileProgressRepository private constructor(
                 runCatching {
                     requireSafeDrawingId(definition.id)
                     if (sessionFile(definition.id).exists()) {
-                        loadBlocking(definition)
+                        val recovered = loadBlocking(definition)
+                        previewWriter.execute {
+                            runCatching {
+                                ensurePreview(definition, recovered.session)
+                            }
+                        }
                     }
                 }
             }
+        }
+    }
+
+    fun loadPreviewAsync(
+        relativePath: String,
+        callback: (Result<Bitmap?>) -> Unit,
+    ) {
+        previewReader.execute {
+            val result = runCatching {
+                val file = resolveProgressFile(relativePath)
+                if (file.isFile) BitmapFactory.decodeFile(file.absolutePath) else null
+            }
+            mainHandler.post { callback(result) }
         }
     }
 
@@ -70,15 +97,44 @@ class FileProgressRepository private constructor(
         requireSafeDrawingId(drawingId)
         latestQueuedRevision.merge(drawingId, session.revision, ::maxOf)
         worker.execute {
+            var wroteSession = false
             val result = runCatching {
                 val latestRevision = latestQueuedRevision[drawingId] ?: session.revision
                 if (session.revision >= latestRevision) {
                     writeSnapshot(definition, session)
-                    writeSummary(definition, session)
+                    writeSummary(
+                        definition = definition,
+                        session = session,
+                        previewRelativePath = existingPreviewRelativePath(
+                            definition.id,
+                            session.revision,
+                        ),
+                    )
+                    wroteSession = true
                 }
                 session.revision
             }
             mainHandler.post { callback(result) }
+            if (result.isSuccess && wroteSession) {
+                previewWriter.execute {
+                    val previewRelativePath = runCatching {
+                        writePreview(
+                            definition = definition,
+                            session = session,
+                            expectedRevision = session.revision,
+                        )
+                    }.getOrNull()
+                    if (previewRelativePath != null) {
+                        runCatching {
+                            writeSummary(
+                                definition = definition,
+                                session = session,
+                                previewRelativePath = previewRelativePath,
+                            )
+                        }
+                    }
+                }
+            }
         }
     }
 
@@ -124,6 +180,10 @@ class FileProgressRepository private constructor(
             definition = definition,
             session = decoded.session,
             needsRepair = decoded.needsRepair,
+            previewRelativePath = existingPreviewRelativePath(
+                drawingId,
+                decoded.session.revision,
+            ),
             updatedAtEpochMs = sessionFile.lastModified()
                 .takeIf { it > 0 }
                 ?: System.currentTimeMillis(),
@@ -157,18 +217,69 @@ class FileProgressRepository private constructor(
             output.fd.sync()
         }
         try {
-            Files.move(
-                temporary.toPath(),
-                target.toPath(),
-                StandardCopyOption.ATOMIC_MOVE,
-                StandardCopyOption.REPLACE_EXISTING,
+            atomicReplace(temporary, target)
+        } finally {
+            temporary.delete()
+        }
+    }
+
+    private fun ensurePreview(
+        definition: DrawingDefinition,
+        session: ArtworkSession,
+    ) {
+        if (existingPreviewRelativePath(definition.id, session.revision) != null) return
+        val previewRelativePath = writePreview(
+            definition = definition,
+            session = session,
+            expectedRevision = session.revision,
+        ) ?: return
+        writeSummary(
+            definition = definition,
+            session = session,
+            previewRelativePath = previewRelativePath,
+            updatedAtEpochMs = sessionFile(definition.id).lastModified()
+                .takeIf { it > 0 }
+                ?: System.currentTimeMillis(),
+        )
+    }
+
+    private fun writePreview(
+        definition: DrawingDefinition,
+        session: ArtworkSession,
+        expectedRevision: Long,
+    ): String? {
+        val target = previewFile(definition.id, expectedRevision)
+        val drawingDirectory = requireNotNull(target.parentFile)
+        check(drawingDirectory.isDirectory || drawingDirectory.mkdirs()) {
+            "Cannot create preview directory for ${definition.id}"
+        }
+        val temporary = File(drawingDirectory, "${target.name}.tmp")
+        val bitmap = ArtworkPreviewRenderer.render(definition, session)
+        try {
+            FileOutputStream(temporary).use { output ->
+                check(
+                    bitmap.compress(
+                        Bitmap.CompressFormat.WEBP_LOSSLESS,
+                        PREVIEW_QUALITY,
+                        output,
+                    ),
+                ) {
+                    "Cannot encode preview for ${definition.id}"
+                }
+                output.fd.sync()
+            }
+
+            val latestRevision = latestQueuedRevision[definition.id] ?: expectedRevision
+            if (latestRevision != expectedRevision) return null
+            atomicReplace(temporary, target)
+            deleteObsoletePreviews(
+                drawingDirectory = drawingDirectory,
+                currentPreview = target,
             )
-        } catch (_: AtomicMoveNotSupportedException) {
-            Files.move(
-                temporary.toPath(),
-                target.toPath(),
-                StandardCopyOption.REPLACE_EXISTING,
-            )
+            return previewRelativePath(definition.id, expectedRevision)
+        } finally {
+            bitmap.recycle()
+            temporary.delete()
         }
     }
 
@@ -176,6 +287,7 @@ class FileProgressRepository private constructor(
         definition: DrawingDefinition,
         session: ArtworkSession,
         needsRepair: Boolean = false,
+        previewRelativePath: String? = null,
         updatedAtEpochMs: Long = System.currentTimeMillis(),
     ) {
         val summary = calculateProgressSummary(
@@ -183,6 +295,7 @@ class FileProgressRepository private constructor(
             session = session,
             updatedAtEpochMs = updatedAtEpochMs,
             needsRepair = needsRepair,
+            previewRelativePath = previewRelativePath,
         )
         database.progressDao().upsert(summary.toEntity())
     }
@@ -198,6 +311,62 @@ class FileProgressRepository private constructor(
     private fun sessionFile(drawingId: String): File =
         File(File(progressRoot, drawingId), SESSION_FILE_NAME)
 
+    private fun previewFile(drawingId: String, revision: Long): File =
+        File(
+            File(progressRoot, drawingId),
+            "$PREVIEW_FILE_PREFIX$revision$PREVIEW_FILE_SUFFIX",
+        )
+
+    private fun previewRelativePath(drawingId: String, revision: Long): String =
+        "$drawingId/$PREVIEW_FILE_PREFIX$revision$PREVIEW_FILE_SUFFIX"
+
+    private fun existingPreviewRelativePath(
+        drawingId: String,
+        revision: Long,
+    ): String? = previewRelativePath(drawingId, revision).takeIf {
+        previewFile(drawingId, revision).isFile
+    }
+
+    private fun deleteObsoletePreviews(
+        drawingDirectory: File,
+        currentPreview: File,
+    ) {
+        drawingDirectory.listFiles()
+            ?.filter { file ->
+                file != currentPreview &&
+                    file.name.startsWith(PREVIEW_FILE_PREFIX) &&
+                    file.name.endsWith(PREVIEW_FILE_SUFFIX)
+            }
+            ?.forEach(File::delete)
+    }
+
+    private fun resolveProgressFile(relativePath: String): File {
+        require(!File(relativePath).isAbsolute) { "Preview path must be relative" }
+        val root = progressRoot.canonicalFile
+        val resolved = File(root, relativePath).canonicalFile
+        require(resolved.toPath().startsWith(root.toPath())) {
+            "Preview path escapes progress storage"
+        }
+        return resolved
+    }
+
+    private fun atomicReplace(temporary: File, target: File) {
+        try {
+            Files.move(
+                temporary.toPath(),
+                target.toPath(),
+                StandardCopyOption.ATOMIC_MOVE,
+                StandardCopyOption.REPLACE_EXISTING,
+            )
+        } catch (_: AtomicMoveNotSupportedException) {
+            Files.move(
+                temporary.toPath(),
+                target.toPath(),
+                StandardCopyOption.REPLACE_EXISTING,
+            )
+        }
+    }
+
     private fun requireSafeDrawingId(drawingId: String) {
         require(SAFE_DRAWING_ID.matches(drawingId)) {
             "Unsafe drawing id"
@@ -206,6 +375,9 @@ class FileProgressRepository private constructor(
 
     companion object {
         private const val SESSION_FILE_NAME = "session.acbs"
+        private const val PREVIEW_FILE_PREFIX = "preview-"
+        private const val PREVIEW_FILE_SUFFIX = ".webp"
+        private const val PREVIEW_QUALITY = 100
         private val SAFE_DRAWING_ID = Regex("[A-Za-z0-9][A-Za-z0-9._-]{0,127}")
 
         @Volatile
