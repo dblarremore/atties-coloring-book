@@ -11,11 +11,15 @@ import com.hayesbh.averyscoloringbook.model.DrawingDefinition
 import com.hayesbh.averyscoloringbook.model.ArtworkCommand
 import com.hayesbh.averyscoloringbook.model.ArtworkCheckpointDelta
 import com.hayesbh.averyscoloringbook.model.ArtworkCheckpointState
+import com.hayesbh.averyscoloringbook.model.ArtworkEffectStyle
+import com.hayesbh.averyscoloringbook.model.ArtworkEffectType
 import com.hayesbh.averyscoloringbook.model.ArtworkSession
 import com.hayesbh.averyscoloringbook.model.DrawingPoint
 import com.hayesbh.averyscoloringbook.model.DrawingRegion
 import com.hayesbh.averyscoloringbook.model.DrawingViewBox
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 
@@ -218,6 +222,85 @@ class DrawingSurfaceViewTest {
 
         assertEquals(Color.MAGENTA, rendered.getPixel(200, 200))
         assertEquals(RIGHT_REGION_COLOR, rendered.getPixel(600, 200))
+    }
+
+    @Test
+    fun strictSparkleStrokeDoesNotStampAdjacentRegion() {
+        lateinit var bitmap: Bitmap
+
+        InstrumentationRegistry.getInstrumentation().runOnMainSync {
+            val view = measuredView().apply {
+                selectedTool = DrawingTool.BRUSH
+                selectedEffect = DrawingEffect.SPARKLE
+                selectedColor = Color.MAGENTA
+                selectedBrushWidth = 40f
+                strictMode = true
+            }
+            sendTouch(view, MotionEvent.ACTION_DOWN, 200f, 200f)
+            sendTouch(view, MotionEvent.ACTION_MOVE, 600f, 200f)
+            sendTouch(view, MotionEvent.ACTION_UP, 600f, 200f)
+            bitmap = render(view)
+        }
+
+        assertEquals(RIGHT_REGION_COLOR, bitmap.getPixel(500, 200))
+    }
+
+    @Test
+    fun gradientAndSparkleFillsReplayDeterministically() {
+        val definition = twoRegionDrawing()
+        val gradient = ArtworkEffectStyle(
+            type = ArtworkEffectType.LINEAR_GRADIENT,
+            primaryColor = Color.RED,
+            secondaryColor = Color.YELLOW,
+            seed = 1,
+        )
+        val sparkle = ArtworkEffectStyle(
+            type = ArtworkEffectType.SPARKLE,
+            primaryColor = Color.BLUE,
+            secondaryColor = Color.WHITE,
+            seed = 8675309,
+        )
+        val gradientBitmap = ArtworkPreviewRenderer.render(
+            definition = definition,
+            session = ArtworkSession(
+                commands = listOf(
+                    ArtworkCommand.SetRegionEffect("left", gradient),
+                ),
+            ),
+            widthPx = 800,
+            heightPx = 400,
+        )
+        val sparkleSession = ArtworkSession(
+            commands = listOf(
+                ArtworkCommand.SetRegionEffect("left", sparkle),
+            ),
+        )
+        val firstSparkle = ArtworkPreviewRenderer.render(
+            definition,
+            sparkleSession,
+            widthPx = 800,
+            heightPx = 400,
+        )
+        val secondSparkle = ArtworkPreviewRenderer.render(
+            definition,
+            sparkleSession,
+            widthPx = 800,
+            heightPx = 400,
+        )
+        val solid = ArtworkPreviewRenderer.render(
+            definition = definition,
+            session = ArtworkSession(
+                commands = listOf(
+                    ArtworkCommand.SetRegionColor("left", Color.BLUE),
+                ),
+            ),
+            widthPx = 800,
+            heightPx = 400,
+        )
+
+        assertTrue(gradientBitmap.getPixel(100, 100) != gradientBitmap.getPixel(300, 300))
+        assertTrue(firstSparkle.sameAs(secondSparkle))
+        assertFalse(firstSparkle.sameAs(solid))
     }
 
     private fun measuredView(): DrawingSurfaceView =

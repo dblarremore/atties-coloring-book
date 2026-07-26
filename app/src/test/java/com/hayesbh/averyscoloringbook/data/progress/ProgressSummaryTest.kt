@@ -2,6 +2,8 @@ package com.hayesbh.averyscoloringbook.data.progress
 
 import com.hayesbh.averyscoloringbook.model.ArtworkCommand
 import com.hayesbh.averyscoloringbook.model.ArtworkCheckpointState
+import com.hayesbh.averyscoloringbook.model.ArtworkEffectStyle
+import com.hayesbh.averyscoloringbook.model.ArtworkEffectType
 import com.hayesbh.averyscoloringbook.model.ArtworkSession
 import com.hayesbh.averyscoloringbook.model.DrawingDefinition
 import com.hayesbh.averyscoloringbook.model.DrawingPoint
@@ -121,6 +123,30 @@ class ProgressSummaryTest {
         assertEquals("progress_test/preview.webp", restored.previewRelativePath)
         assertEquals(42L, restored.checkpointRevision)
         assertEquals(summary, restored)
+    }
+
+    @Test
+    fun `effect fill counts as touched even when base color matches default`() {
+        val summary = calculateProgressSummary(
+            definition = definition(),
+            session = ArtworkSession(
+                commands = listOf(
+                    ArtworkCommand.SetRegionEffect(
+                        regionId = "one",
+                        style = ArtworkEffectStyle(
+                            type = ArtworkEffectType.SPARKLE,
+                            primaryColor = 0xFFFFFFFF.toInt(),
+                            secondaryColor = 0xFFFFFF00.toInt(),
+                            seed = 7,
+                        ),
+                    ),
+                ),
+            ),
+            updatedAtEpochMs = 600,
+        )
+
+        assertEquals(DrawingProgressState.IN_PROGRESS, summary.state)
+        assertEquals(1, summary.touchedRegionCount)
     }
 
     private fun definition() = DrawingDefinition(

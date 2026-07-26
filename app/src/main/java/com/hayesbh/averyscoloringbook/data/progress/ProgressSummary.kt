@@ -42,6 +42,9 @@ fun calculateProgressSummary(
     val currentColors = session.checkpoint.regionColors
         .filterKeys(defaultColors::containsKey)
         .toMutableMap()
+    val currentEffects = session.checkpoint.regionEffects
+        .filterKeys(defaultColors::containsKey)
+        .toMutableMap()
     val strokeTouchedRegions = session.checkpoint.strokeTouchedRegionIds
         .filterTo(mutableSetOf(), defaultColors::containsKey)
     var hasVisibleStroke = session.checkpoint.hasVisibleStroke
@@ -55,16 +58,32 @@ fun calculateProgressSummary(
                     ?.let(strokeTouchedRegions::add)
             }
 
+            is ArtworkCommand.AddEffectStroke -> {
+                hasVisibleStroke = true
+                command.clippedRegionId
+                    ?.takeIf(defaultColors::containsKey)
+                    ?.let(strokeTouchedRegions::add)
+            }
+
             is ArtworkCommand.EraseStroke -> Unit
 
             is ArtworkCommand.SetRegionColor -> {
                 if (command.regionId in defaultColors) {
                     currentColors[command.regionId] = command.color
+                    currentEffects.remove(command.regionId)
+                }
+            }
+
+            is ArtworkCommand.SetRegionEffect -> {
+                if (command.regionId in defaultColors) {
+                    currentColors.remove(command.regionId)
+                    currentEffects[command.regionId] = command.style
                 }
             }
 
             ArtworkCommand.ClearPage -> {
                 currentColors.clear()
+                currentEffects.clear()
                 strokeTouchedRegions.clear()
                 hasVisibleStroke = false
             }
@@ -74,7 +93,8 @@ fun calculateProgressSummary(
     val filledRegions = currentColors
         .filter { (regionId, color) -> color != defaultColors[regionId] }
         .keys
-    val touchedRegions = strokeTouchedRegions + filledRegions
+    val touchedRegions =
+        strokeTouchedRegions + filledRegions + currentEffects.keys
     val totalRegions = defaultColors.size
     val state = when {
         touchedRegions.size == totalRegions && totalRegions > 0 ->

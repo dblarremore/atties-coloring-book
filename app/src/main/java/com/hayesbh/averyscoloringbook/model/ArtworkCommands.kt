@@ -1,7 +1,7 @@
 package com.hayesbh.averyscoloringbook.model
 
 const val ARTWORK_COMMAND_SCHEMA_VERSION = 1
-const val ARTWORK_SESSION_SCHEMA_VERSION = 2
+const val ARTWORK_SESSION_SCHEMA_VERSION = 3
 const val ARTWORK_MUTATION_SCHEMA_VERSION = 1
 const val MAX_UNDOABLE_ACTIONS = 30
 
@@ -32,8 +32,32 @@ sealed interface ArtworkCommand {
         val color: Int,
     ) : ArtworkCommand
 
+    data class AddEffectStroke(
+        val points: List<DrawingPoint>,
+        val width: Float,
+        val clippedRegionId: String?,
+        val style: ArtworkEffectStyle,
+    ) : ArtworkCommand
+
+    data class SetRegionEffect(
+        val regionId: String,
+        val style: ArtworkEffectStyle,
+    ) : ArtworkCommand
+
     data object ClearPage : ArtworkCommand
 }
+
+enum class ArtworkEffectType {
+    LINEAR_GRADIENT,
+    SPARKLE,
+}
+
+data class ArtworkEffectStyle(
+    val type: ArtworkEffectType,
+    val primaryColor: Int,
+    val secondaryColor: Int,
+    val seed: Long,
+)
 
 sealed interface ArtworkMutation {
     data class Commit(
@@ -48,6 +72,7 @@ sealed interface ArtworkMutation {
 data class ArtworkCheckpointState(
     val revision: Long = 0,
     val regionColors: Map<String, Int> = emptyMap(),
+    val regionEffects: Map<String, ArtworkEffectStyle> = emptyMap(),
     val strokeTouchedRegionIds: Set<String> = emptySet(),
     val hasVisibleStroke: Boolean = false,
 ) {
@@ -75,11 +100,26 @@ fun ArtworkCheckpointState.apply(
             hasVisibleStroke = true,
         )
 
+        is ArtworkCommand.AddEffectStroke -> copy(
+            revision = resultingRevision,
+            strokeTouchedRegionIds = command.clippedRegionId
+                ?.let { strokeTouchedRegionIds + it }
+                ?: strokeTouchedRegionIds,
+            hasVisibleStroke = true,
+        )
+
         is ArtworkCommand.EraseStroke -> copy(revision = resultingRevision)
 
         is ArtworkCommand.SetRegionColor -> copy(
             revision = resultingRevision,
             regionColors = regionColors + (command.regionId to command.color),
+            regionEffects = regionEffects - command.regionId,
+        )
+
+        is ArtworkCommand.SetRegionEffect -> copy(
+            revision = resultingRevision,
+            regionColors = regionColors - command.regionId,
+            regionEffects = regionEffects + (command.regionId to command.style),
         )
 
         ArtworkCommand.ClearPage -> ArtworkCheckpointState(

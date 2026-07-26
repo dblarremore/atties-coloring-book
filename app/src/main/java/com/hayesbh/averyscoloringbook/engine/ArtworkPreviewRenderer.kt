@@ -11,6 +11,7 @@ import android.graphics.RectF
 import androidx.core.graphics.PathParser
 import androidx.core.graphics.createBitmap
 import com.hayesbh.averyscoloringbook.model.ArtworkCommand
+import com.hayesbh.averyscoloringbook.model.ArtworkEffectStyle
 import com.hayesbh.averyscoloringbook.model.ArtworkSession
 import com.hayesbh.averyscoloringbook.model.DrawingDefinition
 import com.hayesbh.averyscoloringbook.model.DrawingPoint
@@ -29,10 +30,12 @@ object ArtworkPreviewRenderer {
 
     private data class PreviewStroke(
         val path: Path,
+        val points: List<DrawingPoint>,
         val color: Int,
         val width: Float,
         val clippedRegionId: String?,
         val erasing: Boolean,
+        val effectStyle: ArtworkEffectStyle?,
     )
 
     fun render(
@@ -62,6 +65,7 @@ object ArtworkPreviewRenderer {
             }
         }
         val regionColors = session.checkpoint.regionColors.toMutableMap()
+        val regionEffects = session.checkpoint.regionEffects.toMutableMap()
         val strokes = mutableListOf<PreviewStroke>()
         var showCheckpointStrokes =
             session.checkpoint.revision > 0 && checkpointBitmap != null
@@ -75,6 +79,19 @@ object ArtworkPreviewRenderer {
                         width = command.width,
                         clippedRegionId = command.clippedRegionId,
                         erasing = false,
+                        effectStyle = null,
+                        regionsById = regionsById,
+                    )?.let(strokes::add)
+                }
+
+                is ArtworkCommand.AddEffectStroke -> {
+                    createStroke(
+                        points = command.points,
+                        color = command.style.primaryColor,
+                        width = command.width,
+                        clippedRegionId = command.clippedRegionId,
+                        erasing = false,
+                        effectStyle = command.style,
                         regionsById = regionsById,
                     )?.let(strokes::add)
                 }
@@ -86,6 +103,7 @@ object ArtworkPreviewRenderer {
                         width = command.width,
                         clippedRegionId = command.clippedRegionId,
                         erasing = true,
+                        effectStyle = null,
                         regionsById = regionsById,
                     )?.let(strokes::add)
                 }
@@ -93,11 +111,20 @@ object ArtworkPreviewRenderer {
                 is ArtworkCommand.SetRegionColor -> {
                     if (command.regionId in regionsById) {
                         regionColors[command.regionId] = command.color
+                        regionEffects.remove(command.regionId)
+                    }
+                }
+
+                is ArtworkCommand.SetRegionEffect -> {
+                    if (command.regionId in regionsById) {
+                        regionColors.remove(command.regionId)
+                        regionEffects[command.regionId] = command.style
                     }
                 }
 
                 ArtworkCommand.ClearPage -> {
                     regionColors.clear()
+                    regionEffects.clear()
                     strokes.clear()
                     showCheckpointStrokes = false
                 }
@@ -149,9 +176,27 @@ object ArtworkPreviewRenderer {
         canvas.drawColor(Color.WHITE)
 
         for (region in regions) {
-            fillPaint.color = regionColors[region.id] ?: region.defaultColor
+            val effectStyle = regionEffects[region.id]
+            if (effectStyle != null) {
+                ArtworkEffectRenderer.configureFillPaint(
+                    fillPaint,
+                    region.path,
+                    effectStyle,
+                )
+            } else {
+                fillPaint.color = regionColors[region.id] ?: region.defaultColor
+                fillPaint.shader = null
+            }
             canvas.drawPath(region.path, fillPaint)
+            if (effectStyle != null) {
+                ArtworkEffectRenderer.drawFillSparkles(
+                    canvas,
+                    region.path,
+                    effectStyle,
+                )
+            }
         }
+        fillPaint.shader = null
 
         if (showCheckpointStrokes || strokes.isNotEmpty()) {
             val layerSaveCount = canvas.saveLayer(
@@ -182,10 +227,28 @@ object ArtworkPreviewRenderer {
                     canvas.clipPath(clippedRegion.path)
                 }
 
-                strokePaint.color = stroke.color
+                if (stroke.effectStyle != null) {
+                    ArtworkEffectRenderer.configureStrokePaint(
+                        strokePaint,
+                        stroke.points,
+                        stroke.effectStyle,
+                    )
+                } else {
+                    strokePaint.color = stroke.color
+                    strokePaint.shader = null
+                }
                 strokePaint.strokeWidth = stroke.width
                 strokePaint.blendMode = if (stroke.erasing) BlendMode.CLEAR else null
                 canvas.drawPath(stroke.path, strokePaint)
+                if (stroke.effectStyle != null) {
+                    ArtworkEffectRenderer.drawStrokeSparkles(
+                        canvas = canvas,
+                        points = stroke.points,
+                        width = stroke.width,
+                        style = stroke.effectStyle,
+                    )
+                }
+                strokePaint.shader = null
 
                 if (clipSaveCount != null) {
                     canvas.restoreToCount(clipSaveCount)
@@ -213,6 +276,7 @@ object ArtworkPreviewRenderer {
         width: Float,
         clippedRegionId: String?,
         erasing: Boolean,
+        effectStyle: ArtworkEffectStyle?,
         regionsById: Map<String, CompiledRegion>,
     ): PreviewStroke? {
         if (points.isEmpty()) return null
@@ -231,10 +295,12 @@ object ArtworkPreviewRenderer {
         }
         return PreviewStroke(
             path = path,
+            points = points,
             color = color,
             width = width,
             clippedRegionId = clippedRegionId,
             erasing = erasing,
+            effectStyle = effectStyle,
         )
     }
 

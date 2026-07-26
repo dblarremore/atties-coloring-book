@@ -16,6 +16,7 @@ import android.view.View
 import androidx.core.graphics.PathParser
 import com.hayesbh.averyscoloringbook.model.ArtworkCommand
 import com.hayesbh.averyscoloringbook.model.ArtworkMutation
+import com.hayesbh.averyscoloringbook.model.ArtworkEffectStyle
 import com.hayesbh.averyscoloringbook.model.ArtworkSession
 import com.hayesbh.averyscoloringbook.model.DrawingDefinition
 import com.hayesbh.averyscoloringbook.model.DrawingPoint
@@ -48,10 +49,12 @@ class DrawingSurfaceView @JvmOverloads constructor(
 
     private data class RenderedStroke(
         val path: Path,
+        val points: List<DrawingPoint>,
         val color: Int,
         val width: Float,
         val clippedRegionId: String?,
         val erasing: Boolean,
+        val effectStyle: ArtworkEffectStyle?,
     )
 
     private data class PendingStroke(
@@ -61,6 +64,7 @@ class DrawingSurfaceView @JvmOverloads constructor(
         val width: Float,
         val clippedRegionId: String?,
         val erasing: Boolean,
+        val effectStyle: ArtworkEffectStyle?,
     )
 
     private val drawingToView = Matrix()
@@ -91,6 +95,7 @@ class DrawingSurfaceView @JvmOverloads constructor(
     private var checkpointBitmap: Bitmap? = null
     private var showCheckpointStrokes: Boolean = false
     private val regionColors = mutableMapOf<String, Int>()
+    private val regionEffects = mutableMapOf<String, ArtworkEffectStyle>()
     private val renderedStrokes = mutableListOf<RenderedStroke>()
     private var pendingStroke: PendingStroke? = null
 
@@ -98,6 +103,7 @@ class DrawingSurfaceView @JvmOverloads constructor(
     var selectedTool: DrawingTool = DrawingTool.BRUSH
     var selectedColor: Int = DEFAULT_BRUSH_COLOR
     var selectedBrushWidth: Float = MEDIUM_BRUSH_WIDTH
+    var selectedEffect: DrawingEffect = DrawingEffect.SOLID
     var strictMode: Boolean = true
 
     var onSessionChanged: (ArtworkSession, ArtworkMutation) -> Unit = { _, _ -> }
@@ -172,6 +178,7 @@ class DrawingSurfaceView @JvmOverloads constructor(
     fun clearArtwork(): Boolean {
         if (
             regionColors.isEmpty() &&
+            regionEffects.isEmpty() &&
             renderedStrokes.isEmpty() &&
             !showCheckpointStrokes
         ) {
@@ -197,9 +204,27 @@ class DrawingSurfaceView @JvmOverloads constructor(
         canvas.drawColor(PAPER_COLOR)
 
         for (region in drawing.regions) {
-            fillPaint.color = regionColors[region.id] ?: region.defaultColor
+            val effectStyle = regionEffects[region.id]
+            if (effectStyle != null) {
+                ArtworkEffectRenderer.configureFillPaint(
+                    fillPaint,
+                    region.path,
+                    effectStyle,
+                )
+            } else {
+                fillPaint.color = regionColors[region.id] ?: region.defaultColor
+                fillPaint.shader = null
+            }
             canvas.drawPath(region.path, fillPaint)
+            if (effectStyle != null) {
+                ArtworkEffectRenderer.drawFillSparkles(
+                    canvas,
+                    region.path,
+                    effectStyle,
+                )
+            }
         }
+        fillPaint.shader = null
 
         drawStrokeLayer(canvas, drawing)
 
@@ -225,10 +250,27 @@ class DrawingSurfaceView @JvmOverloads constructor(
 
                 if (selectedTool == DrawingTool.FILL) {
                     if (hitRegion != null) {
-                        val currentColor = regionColors[hitRegion.id] ?: hitRegion.defaultColor
-                        if (currentColor != selectedColor) {
+                        val effectStyle = createArtworkEffectStyle(
+                            effect = selectedEffect,
+                            primaryColor = selectedColor,
+                            seed = effectSeed(hitRegion.id),
+                        )
+                        val currentColor =
+                            regionColors[hitRegion.id] ?: hitRegion.defaultColor
+                        val isAlreadySelected = if (effectStyle == null) {
+                            regionEffects[hitRegion.id] == null &&
+                                currentColor == selectedColor
+                        } else {
+                            regionEffects[hitRegion.id] == effectStyle
+                        }
+                        if (!isAlreadySelected) {
                             commit(
-                                ArtworkCommand.SetRegionColor(
+                                effectStyle?.let {
+                                    ArtworkCommand.SetRegionEffect(
+                                        regionId = hitRegion.id,
+                                        style = it,
+                                    )
+                                } ?: ArtworkCommand.SetRegionColor(
                                     regionId = hitRegion.id,
                                     color = selectedColor,
                                 ),
@@ -252,6 +294,18 @@ class DrawingSurfaceView @JvmOverloads constructor(
                     width = selectedBrushWidth,
                     clippedRegionId = if (strictMode) hitRegion?.id else null,
                     erasing = selectedTool == DrawingTool.ERASER,
+                    effectStyle = if (selectedTool == DrawingTool.BRUSH) {
+                        createArtworkEffectStyle(
+                            effect = selectedEffect,
+                            primaryColor = selectedColor,
+                            seed = effectSeed(
+                                scope = hitRegion?.id.orEmpty(),
+                                point = firstPoint,
+                            ),
+                        )
+                    } else {
+                        null
+                    },
                 )
                 invalidate()
                 return true
@@ -281,6 +335,13 @@ class DrawingSurfaceView @JvmOverloads constructor(
                             points = stroke.points.toList(),
                             width = stroke.width,
                             clippedRegionId = stroke.clippedRegionId,
+                        )
+                    } else if (stroke.effectStyle != null) {
+                        ArtworkCommand.AddEffectStroke(
+                            points = stroke.points.toList(),
+                            width = stroke.width,
+                            clippedRegionId = stroke.clippedRegionId,
+                            style = stroke.effectStyle,
                         )
                     } else {
                         ArtworkCommand.AddStroke(
@@ -360,6 +421,8 @@ class DrawingSurfaceView @JvmOverloads constructor(
         val session = history.snapshot()
         regionColors.clear()
         regionColors += session.checkpoint.regionColors
+        regionEffects.clear()
+        regionEffects += session.checkpoint.regionEffects
         renderedStrokes.clear()
         showCheckpointStrokes =
             session.checkpoint.revision > 0 && checkpointBitmap != null
@@ -374,6 +437,19 @@ class DrawingSurfaceView @JvmOverloads constructor(
                         width = command.width,
                         clippedRegionId = command.clippedRegionId,
                         erasing = false,
+                        effectStyle = null,
+                    )?.let(renderedStrokes::add)
+                }
+
+                is ArtworkCommand.AddEffectStroke -> {
+                    createRenderedStroke(
+                        drawing = drawing,
+                        points = command.points,
+                        color = command.style.primaryColor,
+                        width = command.width,
+                        clippedRegionId = command.clippedRegionId,
+                        erasing = false,
+                        effectStyle = command.style,
                     )?.let(renderedStrokes::add)
                 }
 
@@ -385,17 +461,27 @@ class DrawingSurfaceView @JvmOverloads constructor(
                         width = command.width,
                         clippedRegionId = command.clippedRegionId,
                         erasing = true,
+                        effectStyle = null,
                     )?.let(renderedStrokes::add)
                 }
 
                 is ArtworkCommand.SetRegionColor -> {
                     if (command.regionId in drawing.regionsById) {
                         regionColors[command.regionId] = command.color
+                        regionEffects.remove(command.regionId)
+                    }
+                }
+
+                is ArtworkCommand.SetRegionEffect -> {
+                    if (command.regionId in drawing.regionsById) {
+                        regionColors.remove(command.regionId)
+                        regionEffects[command.regionId] = command.style
                     }
                 }
 
                 ArtworkCommand.ClearPage -> {
                     regionColors.clear()
+                    regionEffects.clear()
                     renderedStrokes.clear()
                     showCheckpointStrokes = false
                 }
@@ -410,16 +496,19 @@ class DrawingSurfaceView @JvmOverloads constructor(
         width: Float,
         clippedRegionId: String?,
         erasing: Boolean,
+        effectStyle: ArtworkEffectStyle?,
     ): RenderedStroke? {
         if (points.isEmpty()) return null
         if (clippedRegionId != null && clippedRegionId !in drawing.regionsById) return null
 
         return RenderedStroke(
             path = points.toPath(),
+            points = points,
             color = color,
             width = width,
             clippedRegionId = clippedRegionId,
             erasing = erasing,
+            effectStyle = effectStyle,
         )
     }
 
@@ -457,10 +546,12 @@ class DrawingSurfaceView @JvmOverloads constructor(
                 drawing = drawing,
                 stroke = RenderedStroke(
                     path = pending.path,
+                    points = pending.points,
                     color = pending.color,
                     width = pending.width,
                     clippedRegionId = pending.clippedRegionId,
                     erasing = pending.erasing,
+                    effectStyle = pending.effectStyle,
                 ),
             )
         }
@@ -479,10 +570,28 @@ class DrawingSurfaceView @JvmOverloads constructor(
             canvas.clipPath(clippedRegion.path)
         }
 
-        brushPaint.color = stroke.color
+        if (stroke.effectStyle != null) {
+            ArtworkEffectRenderer.configureStrokePaint(
+                brushPaint,
+                stroke.points,
+                stroke.effectStyle,
+            )
+        } else {
+            brushPaint.color = stroke.color
+            brushPaint.shader = null
+        }
         brushPaint.strokeWidth = stroke.width
         brushPaint.blendMode = if (stroke.erasing) BlendMode.CLEAR else null
         canvas.drawPath(stroke.path, brushPaint)
+        if (stroke.effectStyle != null) {
+            ArtworkEffectRenderer.drawStrokeSparkles(
+                canvas = canvas,
+                points = stroke.points,
+                width = stroke.width,
+                style = stroke.effectStyle,
+            )
+        }
+        brushPaint.shader = null
 
         if (clipSaveCount != null) {
             canvas.restoreToCount(clipSaveCount)
@@ -569,6 +678,24 @@ class DrawingSurfaceView @JvmOverloads constructor(
         }
     }
 
+    private fun effectSeed(
+        scope: String,
+        point: DrawingPoint? = null,
+    ): Long {
+        var seed = EFFECT_SEED_OFFSET
+        for (character in "${compiledDrawing?.definition?.id}:$scope") {
+            seed = (seed xor character.code.toLong()) * EFFECT_SEED_PRIME
+        }
+        seed = (seed xor selectedColor.toLong()) * EFFECT_SEED_PRIME
+        seed = (seed xor selectedEffect.ordinal.toLong()) * EFFECT_SEED_PRIME
+        if (point != null) {
+            seed = (seed xor history.snapshot().revision) * EFFECT_SEED_PRIME
+            seed = (seed xor point.x.toRawBits().toLong()) * EFFECT_SEED_PRIME
+            seed = (seed xor point.y.toRawBits().toLong()) * EFFECT_SEED_PRIME
+        }
+        return seed
+    }
+
     private fun DrawingViewBox.toRegionClip(): Region = Region(
         0,
         0,
@@ -584,6 +711,8 @@ class DrawingSurfaceView @JvmOverloads constructor(
         private const val OUTLINE_WIDTH = 14f
         private const val DETAIL_OUTLINE_WIDTH = 11f
         private const val DOT_EPSILON = 0.1f
+        private const val EFFECT_SEED_OFFSET = -3750763034362895579L
+        private const val EFFECT_SEED_PRIME = 1099511628211L
         private val DEFAULT_BRUSH_COLOR = Color.RED
         private val LINE_COLOR = Color.rgb(45, 42, 50)
         private val PAPER_COLOR = Color.WHITE

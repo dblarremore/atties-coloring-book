@@ -4,6 +4,8 @@ import com.hayesbh.averyscoloringbook.model.ARTWORK_COMMAND_SCHEMA_VERSION
 import com.hayesbh.averyscoloringbook.model.ARTWORK_SESSION_SCHEMA_VERSION
 import com.hayesbh.averyscoloringbook.model.ArtworkCheckpointState
 import com.hayesbh.averyscoloringbook.model.ArtworkCommand
+import com.hayesbh.averyscoloringbook.model.ArtworkEffectStyle
+import com.hayesbh.averyscoloringbook.model.ArtworkEffectType
 import com.hayesbh.averyscoloringbook.model.ArtworkSession
 import com.hayesbh.averyscoloringbook.model.DrawingPoint
 import java.io.ByteArrayInputStream
@@ -28,6 +30,10 @@ object ArtworkSessionCodec {
     private const val TYPE_ERASE_STROKE = 2
     private const val TYPE_SET_REGION_COLOR = 3
     private const val TYPE_CLEAR_PAGE = 4
+    private const val TYPE_ADD_EFFECT_STROKE = 5
+    private const val TYPE_SET_REGION_EFFECT = 6
+    private const val EFFECT_LINEAR_GRADIENT = 1
+    private const val EFFECT_SPARKLE = 2
 
     private const val MAX_COMMANDS_PER_LIST = 100_000
     private const val MAX_CHECKPOINT_REGIONS = 100_000
@@ -79,7 +85,7 @@ object ArtworkSessionCodec {
             require(contentVersion > 0) { "Content version must be positive" }
             require(revision >= 0) { "Revision cannot be negative" }
             val checkpoint = if (sessionSchema >= 2) {
-                input.readCheckpoint(revision)
+                input.readCheckpoint(revision, sessionSchema)
             } else {
                 ArtworkCheckpointState.Empty
             }
@@ -132,6 +138,7 @@ object ArtworkSessionCodec {
         checkpoint: ArtworkCheckpointState,
     ) {
         require(checkpoint.regionColors.size <= MAX_CHECKPOINT_REGIONS)
+        require(checkpoint.regionEffects.size <= MAX_CHECKPOINT_REGIONS)
         require(checkpoint.strokeTouchedRegionIds.size <= MAX_CHECKPOINT_REGIONS)
         writeLong(checkpoint.revision)
         writeInt(checkpoint.regionColors.size)
@@ -139,6 +146,12 @@ object ArtworkSessionCodec {
             require(regionId.isNotBlank())
             writeUTF(regionId)
             writeInt(color)
+        }
+        writeInt(checkpoint.regionEffects.size)
+        for ((regionId, style) in checkpoint.regionEffects.toSortedMap()) {
+            require(regionId.isNotBlank())
+            writeUTF(regionId)
+            writeEffectStyle(style)
         }
         writeInt(checkpoint.strokeTouchedRegionIds.size)
         for (regionId in checkpoint.strokeTouchedRegionIds.sorted()) {
@@ -150,6 +163,7 @@ object ArtworkSessionCodec {
 
     private fun DataInputStream.readCheckpoint(
         sessionRevision: Long,
+        sessionSchema: Int,
     ): ArtworkCheckpointState {
         val checkpointRevision = readLong()
         require(checkpointRevision in 0..sessionRevision)
@@ -164,6 +178,23 @@ object ArtworkSessionCodec {
             }
         }
 
+        val regionEffects = if (sessionSchema >= 3) {
+            val effectCount = readInt()
+            require(effectCount in 0..MAX_CHECKPOINT_REGIONS)
+            LinkedHashMap<String, ArtworkEffectStyle>(
+                effectCount.coerceAtMost(1_000),
+            ).apply {
+                repeat(effectCount) {
+                    val regionId = readUTF().also { require(it.isNotBlank()) }
+                    require(put(regionId, readEffectStyle()) == null) {
+                        "Duplicate checkpoint region effect"
+                    }
+                }
+            }
+        } else {
+            emptyMap()
+        }
+
         val touchedCount = readInt()
         require(touchedCount in 0..MAX_CHECKPOINT_REGIONS)
         val touchedRegions = LinkedHashSet<String>(touchedCount.coerceAtMost(1_000))
@@ -175,6 +206,7 @@ object ArtworkSessionCodec {
         return ArtworkCheckpointState(
             revision = checkpointRevision,
             regionColors = regionColors,
+            regionEffects = regionEffects,
             strokeTouchedRegionIds = touchedRegions,
             hasVisibleStroke = readBoolean(),
         )
@@ -246,6 +278,20 @@ object ArtworkSessionCodec {
                         output.writeInt(command.color)
                     }
 
+                    is ArtworkCommand.AddEffectStroke -> {
+                        output.writeByte(TYPE_ADD_EFFECT_STROKE)
+                        output.writeFloat(command.width)
+                        output.writeNullableString(command.clippedRegionId)
+                        output.writePoints(command.points)
+                        output.writeEffectStyle(command.style)
+                    }
+
+                    is ArtworkCommand.SetRegionEffect -> {
+                        output.writeByte(TYPE_SET_REGION_EFFECT)
+                        output.writeUTF(command.regionId)
+                        output.writeEffectStyle(command.style)
+                    }
+
                     ArtworkCommand.ClearPage -> {
                         output.writeByte(TYPE_CLEAR_PAGE)
                     }
@@ -279,6 +325,18 @@ object ArtworkSessionCodec {
                     color = input.readInt(),
                 )
 
+                TYPE_ADD_EFFECT_STROKE -> ArtworkCommand.AddEffectStroke(
+                    width = input.readValidWidth(),
+                    clippedRegionId = input.readNullableString(),
+                    points = input.readPoints(),
+                    style = input.readEffectStyle(),
+                )
+
+                TYPE_SET_REGION_EFFECT -> ArtworkCommand.SetRegionEffect(
+                    regionId = input.readUTF().also { require(it.isNotBlank()) },
+                    style = input.readEffectStyle(),
+                )
+
                 TYPE_CLEAR_PAGE -> ArtworkCommand.ClearPage
                 else -> throw IllegalArgumentException("Unknown command type $type")
             }
@@ -291,6 +349,32 @@ object ArtworkSessionCodec {
         writeBoolean(value != null)
         if (value != null) writeUTF(value)
     }
+
+    private fun DataOutputStream.writeEffectStyle(style: ArtworkEffectStyle) {
+        writeByte(
+            when (style.type) {
+                ArtworkEffectType.LINEAR_GRADIENT -> EFFECT_LINEAR_GRADIENT
+                ArtworkEffectType.SPARKLE -> EFFECT_SPARKLE
+            },
+        )
+        writeInt(style.primaryColor)
+        writeInt(style.secondaryColor)
+        writeLong(style.seed)
+    }
+
+    private fun DataInputStream.readEffectStyle(): ArtworkEffectStyle =
+        ArtworkEffectStyle(
+            type = when (val effectType = readUnsignedByte()) {
+                EFFECT_LINEAR_GRADIENT -> ArtworkEffectType.LINEAR_GRADIENT
+                EFFECT_SPARKLE -> ArtworkEffectType.SPARKLE
+                else -> throw IllegalArgumentException(
+                    "Unknown artwork effect $effectType",
+                )
+            },
+            primaryColor = readInt(),
+            secondaryColor = readInt(),
+            seed = readLong(),
+        )
 
     private fun DataInputStream.readNullableString(): String? =
         if (readBoolean()) readUTF().also { require(it.isNotBlank()) } else null

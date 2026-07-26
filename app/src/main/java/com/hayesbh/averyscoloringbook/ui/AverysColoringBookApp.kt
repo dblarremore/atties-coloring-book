@@ -76,6 +76,7 @@ import com.hayesbh.averyscoloringbook.data.progress.RecoveredArtworkSession
 import com.hayesbh.averyscoloringbook.data.settings.AppSettings
 import com.hayesbh.averyscoloringbook.data.settings.SettingsRepository
 import com.hayesbh.averyscoloringbook.engine.DrawingSurfaceView
+import com.hayesbh.averyscoloringbook.engine.DrawingEffect
 import com.hayesbh.averyscoloringbook.engine.DrawingTool
 import com.hayesbh.averyscoloringbook.model.ArtworkSession
 import com.hayesbh.averyscoloringbook.model.DrawingCatalog
@@ -614,6 +615,9 @@ private fun DrawingWorkspace(
     var selectedWidth by rememberSaveable(drawing.id) {
         mutableFloatStateOf(DrawingSurfaceView.MEDIUM_BRUSH_WIDTH)
     }
+    var selectedEffect by rememberSaveable(drawing.id) {
+        mutableStateOf(DrawingEffect.SOLID)
+    }
     var showClearConfirmation by remember { mutableStateOf(false) }
     var canUndo by remember(drawing.id) { mutableStateOf(initialSession.canUndo) }
     var canRedo by remember(drawing.id) { mutableStateOf(initialSession.canRedo) }
@@ -737,6 +741,8 @@ private fun DrawingWorkspace(
                     onColorSelected = { selectedColor = it },
                     selectedWidth = selectedWidth,
                     onWidthSelected = { selectedWidth = it },
+                    selectedEffect = selectedEffect,
+                    onEffectSelected = { selectedEffect = it },
                     strictMode = strictMode,
                     onStrictModeChanged = onStrictModeChanged,
                     onClear = { showClearConfirmation = true },
@@ -785,6 +791,7 @@ private fun DrawingWorkspace(
                             view.selectedTool = selectedTool
                             view.selectedColor = selectedColor
                             view.selectedBrushWidth = selectedWidth
+                            view.selectedEffect = selectedEffect
                             view.strictMode = strictMode
                         },
                         modifier = Modifier.fillMaxSize(),
@@ -803,6 +810,8 @@ private fun ToolPanel(
     onColorSelected: (Int) -> Unit,
     selectedWidth: Float,
     onWidthSelected: (Float) -> Unit,
+    selectedEffect: DrawingEffect,
+    onEffectSelected: (DrawingEffect) -> Unit,
     strictMode: Boolean,
     onStrictModeChanged: (Boolean) -> Unit,
     onClear: () -> Unit,
@@ -848,6 +857,23 @@ private fun ToolPanel(
                 }
             }
         }
+
+        ToolLabel("Style")
+        ToolChoiceButton(
+            label = "Solid",
+            selected = selectedEffect == DrawingEffect.SOLID,
+            onClick = { onEffectSelected(DrawingEffect.SOLID) },
+        )
+        ToolChoiceButton(
+            label = "Gradient",
+            selected = selectedEffect == DrawingEffect.LINEAR_GRADIENT,
+            onClick = { onEffectSelected(DrawingEffect.LINEAR_GRADIENT) },
+        )
+        ToolChoiceButton(
+            label = "Sparkles",
+            selected = selectedEffect == DrawingEffect.SPARKLE,
+            onClick = { onEffectSelected(DrawingEffect.SPARKLE) },
+        )
 
         ToolLabel("Brush / eraser size")
         BrushWidthButton(

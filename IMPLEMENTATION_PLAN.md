@@ -40,7 +40,7 @@ Use this document as both the technical contract and the source for the implemen
 | M1 - Catalog shell | Categories, thumbnails, navigation, 250-item capacity | M0 project baseline | In progress - navigation, recent sorting, and progress badges complete; scale gate pending |
 | M2 - Core engine | Brush, fill, eraser, palette, width, undo/redo | M0 | Feature-complete locally - renderer golden and device gates pending |
 | M3 - Persistence | Journal, checkpoints, previews, recovery | M2 command model | Implemented locally - journal, bounded checkpoints/tail, Room summaries, previews, recovery, and autosave complete; device evidence deferred |
-| M4 - Effects/parent | Gradients, sparkles, settings, gate, export | M2-M3 | Not started |
+| M4 - Effects/parent | Gradients, sparkles, settings, gate, export | M2-M3 | In progress - deterministic linear gradients and sparkles implemented; radial gradient, parent gate/settings, and export pending |
 | M5 - Content pipeline | SVG conversion, validation, 24 usability drawings | M0 definition format; M2 renderer | In progress - JSON contract, validator, and five drawings complete |
 | M6 - Family content | 100 licensed drawings in 10 categories | M5 | Not started |
 | M7 - Release hardening | Signing, backup, migration, full device evidence | M1-M6 | Not started |
@@ -156,6 +156,26 @@ Open gates after this slice:
 
 - Execute repository, renderer, Room, DataStore, lifecycle, and 30-minute memory/frame scenarios during the deferred emulator/device phase.
 - Continue product functionality with gradient and sparkle commands, then the remaining parent settings.
+
+### Implementation checkpoint - 25 July 2026 (deterministic effects)
+
+The seventh local implementation slice starts M4:
+
+- New `AddEffectStroke` and `SetRegionEffect` commands without changing the payload layout of the existing version-1 solid command types.
+- Fully stored primary/secondary colors, effect type, and 64-bit seed for replay-safe linear gradients and sparkles.
+- A small version-independent xorshift generator so sparkle positions remain identical across live rendering, undo/redo, restart, checkpoint flattening, and saved previews.
+- Linear-gradient brush shaders aligned to saved stroke bounds and region shaders aligned to stable region bounds.
+- Sparkle fills clipped to their region and sparkle brush stamps covered by the same strict-region clip as the base stroke.
+- Schema-3 checkpoint effect metadata with explicit schema-1 and schema-2 backward-read tests.
+- Large Solid, Gradient, and Sparkles controls that style the next brush or fill action; erasing remains effect-independent.
+- Completion, clear, undo/redo, journaling, raster compaction, and catalog preview reducers extended for both effect commands.
+- Twenty-five passing JVM tests and eleven compiled deferred instrumentation tests, including deterministic sparkle replay, visible gradient variation, and strict sparkle clipping.
+
+Open gates after this slice:
+
+- Add the P1 radial-gradient variant and parent-controlled defaults.
+- Add the parent gate, remaining settings, backup/export flow, and their tests.
+- Execute effect pixel, lifecycle, and performance scenarios during the deferred emulator/device phase.
 
 ### Work-item template
 
@@ -1144,4 +1164,4 @@ docs/
 | Strict mode | Stay-within-lines behavior that clips a stroke to its pointer-down region. |
 | Stroke checkpoint | Lossless raster of compacted older stroke/erase commands. |
 
-> **Next action:** Add deterministic gradient and sparkle styles to fill and brush commands without changing the existing version-1 command payloads. Defer `connectedDebugAndroidTest`, Fire HD 10 installation, and memory/frame evidence until the dedicated device-validation phase.
+> **Next action:** Build the parent entry gate and settings surface for sound, immersive UI, default tool/style, and destructive actions. Defer `connectedDebugAndroidTest`, Fire HD 10 installation, and memory/frame evidence until the dedicated device-validation phase.

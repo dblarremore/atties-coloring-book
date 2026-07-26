@@ -12,6 +12,7 @@ import androidx.core.graphics.createBitmap
 import com.hayesbh.averyscoloringbook.model.ArtworkCheckpointDelta
 import com.hayesbh.averyscoloringbook.model.ArtworkCheckpointState
 import com.hayesbh.averyscoloringbook.model.ArtworkCommand
+import com.hayesbh.averyscoloringbook.model.ArtworkEffectStyle
 import com.hayesbh.averyscoloringbook.model.DrawingDefinition
 import com.hayesbh.averyscoloringbook.model.DrawingPoint
 import kotlin.math.max
@@ -79,6 +80,17 @@ class ArtworkCheckpointRenderer(
                         width = command.width,
                         clippedRegionId = command.clippedRegionId,
                         erasing = false,
+                        effectStyle = null,
+                    )
+
+                    is ArtworkCommand.AddEffectStroke -> drawStroke(
+                        canvas = canvas,
+                        points = command.points,
+                        color = command.style.primaryColor,
+                        width = command.width,
+                        clippedRegionId = command.clippedRegionId,
+                        erasing = false,
+                        effectStyle = command.style,
                     )
 
                     is ArtworkCommand.EraseStroke -> drawStroke(
@@ -88,9 +100,11 @@ class ArtworkCheckpointRenderer(
                         width = command.width,
                         clippedRegionId = command.clippedRegionId,
                         erasing = true,
+                        effectStyle = null,
                     )
 
                     is ArtworkCommand.SetRegionColor -> Unit
+                    is ArtworkCommand.SetRegionEffect -> Unit
                     ArtworkCommand.ClearPage -> bitmap.eraseColor(Color.TRANSPARENT)
                 }
             }
@@ -104,6 +118,7 @@ class ArtworkCheckpointRenderer(
         width: Float,
         clippedRegionId: String?,
         erasing: Boolean,
+        effectStyle: ArtworkEffectStyle?,
     ) {
         if (points.isEmpty()) return
         if (clippedRegionId != null && clippedRegionId !in regionsById) return
@@ -113,11 +128,29 @@ class ArtworkCheckpointRenderer(
         if (clippedRegion != null) {
             canvas.clipPath(clippedRegion.path)
         }
-        strokePaint.color = color
+        if (effectStyle != null) {
+            ArtworkEffectRenderer.configureStrokePaint(
+                strokePaint,
+                points,
+                effectStyle,
+            )
+        } else {
+            strokePaint.color = color
+            strokePaint.shader = null
+        }
         strokePaint.strokeWidth = width
         strokePaint.blendMode = if (erasing) BlendMode.CLEAR else null
         canvas.drawPath(points.toPath(), strokePaint)
+        if (effectStyle != null) {
+            ArtworkEffectRenderer.drawStrokeSparkles(
+                canvas = canvas,
+                points = points,
+                width = width,
+                style = effectStyle,
+            )
+        }
         strokePaint.blendMode = null
+        strokePaint.shader = null
         canvas.restoreToCount(saveCount)
     }
 

@@ -2,6 +2,8 @@ package com.hayesbh.averyscoloringbook.data.progress
 
 import com.hayesbh.averyscoloringbook.model.ArtworkCommand
 import com.hayesbh.averyscoloringbook.model.ArtworkCheckpointState
+import com.hayesbh.averyscoloringbook.model.ArtworkEffectStyle
+import com.hayesbh.averyscoloringbook.model.ArtworkEffectType
 import com.hayesbh.averyscoloringbook.model.ArtworkSession
 import com.hayesbh.averyscoloringbook.model.DrawingPoint
 import java.io.ByteArrayOutputStream
@@ -21,6 +23,14 @@ class ArtworkSessionCodecTest {
             checkpoint = ArtworkCheckpointState(
                 revision = 12,
                 regionColors = mapOf("body" to 0xFF102030.toInt()),
+                regionEffects = mapOf(
+                    "fin" to ArtworkEffectStyle(
+                        type = ArtworkEffectType.SPARKLE,
+                        primaryColor = 0xFF445566.toInt(),
+                        secondaryColor = 0xFFFFFFFF.toInt(),
+                        seed = 99,
+                    ),
+                ),
                 strokeTouchedRegionIds = setOf("body", "tail"),
                 hasVisibleStroke = true,
             ),
@@ -44,6 +54,29 @@ class ArtworkSessionCodecTest {
                     color = 0xFF123456.toInt(),
                 ),
                 ArtworkCommand.ClearPage,
+                ArtworkCommand.AddEffectStroke(
+                    points = listOf(
+                        DrawingPoint(5f, 6f),
+                        DrawingPoint(7f, 8f),
+                    ),
+                    width = 18f,
+                    clippedRegionId = "fin",
+                    style = ArtworkEffectStyle(
+                        type = ArtworkEffectType.LINEAR_GRADIENT,
+                        primaryColor = 0xFFFF0000.toInt(),
+                        secondaryColor = 0xFFFFFF00.toInt(),
+                        seed = 1234,
+                    ),
+                ),
+                ArtworkCommand.SetRegionEffect(
+                    regionId = "body",
+                    style = ArtworkEffectStyle(
+                        type = ArtworkEffectType.SPARKLE,
+                        primaryColor = 0xFF00FF00.toInt(),
+                        secondaryColor = 0xFFFFFFFF.toInt(),
+                        seed = -55,
+                    ),
+                ),
             ),
             redoCommands = listOf(
                 ArtworkCommand.SetRegionColor(
@@ -130,6 +163,41 @@ class ArtworkSessionCodecTest {
 
         assertEquals(ArtworkCheckpointState.Empty, decoded.session.checkpoint)
         assertEquals(listOf(command), decoded.session.commands)
+        assertFalse(decoded.needsRepair)
+    }
+
+    @Test
+    fun `schema two checkpoint remains readable without effect metadata`() {
+        val encoded = ByteArrayOutputStream().use { bytes ->
+            DataOutputStream(bytes).use { output ->
+                output.write(byteArrayOf('A'.code.toByte(), 'C'.code.toByte(), 'B'.code.toByte(), 'S'.code.toByte()))
+                output.writeInt(2)
+                output.writeUTF("checkpoint_fish")
+                output.writeInt(1)
+                output.writeLong(31)
+                output.writeLong(31)
+                output.writeInt(1)
+                output.writeUTF("body")
+                output.writeInt(0xFFFF0000.toInt())
+                output.writeInt(1)
+                output.writeUTF("body")
+                output.writeBoolean(true)
+                output.writeInt(0)
+                output.writeInt(0)
+            }
+            bytes.toByteArray()
+        }
+
+        val decoded = ArtworkSessionCodec.decode(encoded)
+
+        assertEquals(31L, decoded.session.checkpoint.revision)
+        assertEquals(
+            0xFFFF0000.toInt(),
+            decoded.session.checkpoint.regionColors["body"],
+        )
+        assertTrue(decoded.session.checkpoint.regionEffects.isEmpty())
+        assertEquals(setOf("body"), decoded.session.checkpoint.strokeTouchedRegionIds)
+        assertTrue(decoded.session.checkpoint.hasVisibleStroke)
         assertFalse(decoded.needsRepair)
     }
 }
