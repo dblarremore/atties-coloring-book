@@ -1201,9 +1201,14 @@ private fun ToolPanel(
             onClick = { onEffectSelected(DrawingEffect.SOLID) },
         )
         ToolChoiceButton(
-            label = "Gradient",
+            label = "Linear",
             selected = selectedEffect == DrawingEffect.LINEAR_GRADIENT,
             onClick = { onEffectSelected(DrawingEffect.LINEAR_GRADIENT) },
+        )
+        ToolChoiceButton(
+            label = "Radial",
+            selected = selectedEffect == DrawingEffect.RADIAL_GRADIENT,
+            onClick = { onEffectSelected(DrawingEffect.RADIAL_GRADIENT) },
         )
         ToolChoiceButton(
             label = "Sparkles",
@@ -1373,6 +1378,7 @@ private fun DefaultDrawingEffect.toDrawingEffect(): DrawingEffect = when (this) 
     DefaultDrawingEffect.SOLID -> DrawingEffect.SOLID
     DefaultDrawingEffect.LINEAR_GRADIENT -> DrawingEffect.LINEAR_GRADIENT
     DefaultDrawingEffect.SPARKLE -> DrawingEffect.SPARKLE
+    DefaultDrawingEffect.RADIAL_GRADIENT -> DrawingEffect.RADIAL_GRADIENT
 }
 
 private fun Context.documentDisplayName(uri: Uri): String =

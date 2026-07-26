@@ -5,6 +5,7 @@ import android.graphics.Color
 import android.graphics.LinearGradient
 import android.graphics.Paint
 import android.graphics.Path
+import android.graphics.RadialGradient
 import android.graphics.RectF
 import android.graphics.Shader
 import com.hayesbh.averyscoloringbook.model.ArtworkEffectStyle
@@ -15,6 +16,7 @@ enum class DrawingEffect {
     SOLID,
     LINEAR_GRADIENT,
     SPARKLE,
+    RADIAL_GRADIENT,
 }
 
 fun createArtworkEffectStyle(
@@ -28,6 +30,13 @@ fun createArtworkEffectStyle(
             type = ArtworkEffectType.LINEAR_GRADIENT,
             primaryColor = primaryColor,
             secondaryColor = lighten(primaryColor, 0.62f),
+            seed = seed,
+        )
+
+        DrawingEffect.RADIAL_GRADIENT -> ArtworkEffectStyle(
+            type = ArtworkEffectType.RADIAL_GRADIENT,
+            primaryColor = primaryColor,
+            secondaryColor = lighten(primaryColor, 0.72f),
             seed = seed,
         )
 
@@ -61,6 +70,12 @@ object ArtworkEffectRenderer {
                 )
             }
 
+            ArtworkEffectType.RADIAL_GRADIENT -> {
+                val bounds = RectF()
+                regionPath.computeBounds(bounds, true)
+                radialGradient(bounds, style)
+            }
+
             ArtworkEffectType.SPARKLE -> null
         }
     }
@@ -68,12 +83,13 @@ object ArtworkEffectRenderer {
     fun configureStrokePaint(
         paint: Paint,
         points: List<DrawingPoint>,
+        width: Float,
         style: ArtworkEffectStyle,
     ) {
         paint.color = style.primaryColor
         paint.shader = when (style.type) {
             ArtworkEffectType.LINEAR_GRADIENT -> {
-                val bounds = points.bounds()
+                val bounds = points.bounds(width / 2f)
                 LinearGradient(
                     bounds.left,
                     bounds.top,
@@ -83,6 +99,10 @@ object ArtworkEffectRenderer {
                     style.secondaryColor,
                     Shader.TileMode.CLAMP,
                 )
+            }
+
+            ArtworkEffectType.RADIAL_GRADIENT -> {
+                radialGradient(points.bounds(width / 2f), style)
             }
 
             ArtworkEffectType.SPARKLE -> null
@@ -99,7 +119,7 @@ object ArtworkEffectRenderer {
         regionPath.computeBounds(bounds, true)
         if (bounds.isEmpty) return
 
-        val random = StableRandom(style.seed)
+        val random = StableEffectRandom(style.seed)
         val paint = sparklePaint(style.secondaryColor)
         val saveCount = canvas.save()
         canvas.clipPath(regionPath)
@@ -120,7 +140,7 @@ object ArtworkEffectRenderer {
         style: ArtworkEffectStyle,
     ) {
         if (style.type != ArtworkEffectType.SPARKLE || points.isEmpty()) return
-        val random = StableRandom(style.seed)
+        val random = StableEffectRandom(style.seed)
         val paint = sparklePaint(style.secondaryColor)
         val targetCount = (points.size / 2).coerceIn(1, MAX_STROKE_SPARKLES)
         val stride =
@@ -165,7 +185,28 @@ object ArtworkEffectRenderer {
             strokeCap = Paint.Cap.ROUND
         }
 
-    private fun List<DrawingPoint>.bounds(): RectF {
+    private fun radialGradient(
+        bounds: RectF,
+        style: ArtworkEffectStyle,
+    ): RadialGradient {
+        val geometry = calculateRadialGradientGeometry(
+            left = bounds.left,
+            top = bounds.top,
+            right = bounds.right,
+            bottom = bounds.bottom,
+            seed = style.seed,
+        )
+        return RadialGradient(
+            geometry.centerX,
+            geometry.centerY,
+            geometry.radius,
+            style.secondaryColor,
+            style.primaryColor,
+            Shader.TileMode.CLAMP,
+        )
+    }
+
+    private fun List<DrawingPoint>.bounds(padding: Float): RectF {
         var left = first().x
         var top = first().y
         var right = left
@@ -177,30 +218,19 @@ object ArtworkEffectRenderer {
             right = maxOf(right, point.x)
             bottom = maxOf(bottom, point.y)
         }
-        return RectF(left, top, right, bottom)
-    }
-
-    private class StableRandom(seed: Long) {
-        private var state = seed.takeIf { it != 0L } ?: NON_ZERO_SEED
-
-        fun nextFloat(): Float {
-            var value = state
-            value = value xor (value shl 13)
-            value = value xor (value ushr 7)
-            value = value xor (value shl 17)
-            state = value
-            return ((value ushr 40) and 0xFFFFFF).toFloat() / 0x1000000
-        }
-
-        fun nextInt(bound: Int): Int =
-            (nextFloat() * bound).toInt().coerceIn(0, bound - 1)
+        val safePadding = padding.coerceAtLeast(0f)
+        return RectF(
+            left - safePadding,
+            top - safePadding,
+            right + safePadding,
+            bottom + safePadding,
+        )
     }
 
     private const val FILL_SPARKLE_COUNT = 54
     private const val MAX_STROKE_SPARKLES = 32
     private const val MIN_FILL_SPARKLE_RADIUS = 5f
     private const val FILL_SPARKLE_RADIUS_RANGE = 8f
-    private const val NON_ZERO_SEED = -7046029254386353131L
 }
 
 private fun lighten(color: Int, amount: Float): Int {

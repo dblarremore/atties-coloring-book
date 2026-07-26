@@ -100,6 +100,46 @@ class ArtworkSessionCodecTest {
     }
 
     @Test
+    fun `radial gradient strokes fills and checkpoint state round trip`() {
+        val radial = ArtworkEffectStyle(
+            type = ArtworkEffectType.RADIAL_GRADIENT,
+            primaryColor = 0xFF2255CC.toInt(),
+            secondaryColor = 0xFFDDE8FF.toInt(),
+            seed = 0x1234ABCD,
+        )
+        val session = ArtworkSession(
+            revision = 33,
+            checkpoint = ArtworkCheckpointState(
+                revision = 31,
+                regionEffects = mapOf("sky" to radial),
+            ),
+            commands = listOf(
+                ArtworkCommand.AddEffectStroke(
+                    points = listOf(
+                        DrawingPoint(10f, 20f),
+                        DrawingPoint(80f, 90f),
+                    ),
+                    width = 40f,
+                    clippedRegionId = "sky",
+                    style = radial,
+                ),
+                ArtworkCommand.SetRegionEffect("cloud", radial),
+            ),
+        )
+
+        val decoded = ArtworkSessionCodec.decode(
+            ArtworkSessionCodec.encode(
+                drawingId = "radial_scene",
+                contentVersion = 1,
+                session = session,
+            ),
+        )
+
+        assertEquals(session, decoded.session)
+        assertFalse(decoded.needsRepair)
+    }
+
+    @Test
     fun `truncated final command recovers valid prefix`() {
         val first = ArtworkCommand.SetRegionColor("body", 0xFFFF0000.toInt())
         val second = ArtworkCommand.SetRegionColor("tail", 0xFF0000FF.toInt())

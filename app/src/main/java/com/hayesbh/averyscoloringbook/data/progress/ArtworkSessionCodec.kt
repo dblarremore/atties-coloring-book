@@ -34,6 +34,7 @@ object ArtworkSessionCodec {
     private const val TYPE_SET_REGION_EFFECT = 6
     private const val EFFECT_LINEAR_GRADIENT = 1
     private const val EFFECT_SPARKLE = 2
+    private const val EFFECT_RADIAL_GRADIENT = 3
 
     private const val MAX_COMMANDS_PER_LIST = 100_000
     private const val MAX_CHECKPOINT_REGIONS = 100_000
@@ -355,6 +356,7 @@ object ArtworkSessionCodec {
             when (style.type) {
                 ArtworkEffectType.LINEAR_GRADIENT -> EFFECT_LINEAR_GRADIENT
                 ArtworkEffectType.SPARKLE -> EFFECT_SPARKLE
+                ArtworkEffectType.RADIAL_GRADIENT -> EFFECT_RADIAL_GRADIENT
             },
         )
         writeInt(style.primaryColor)
@@ -367,6 +369,7 @@ object ArtworkSessionCodec {
             type = when (val effectType = readUnsignedByte()) {
                 EFFECT_LINEAR_GRADIENT -> ArtworkEffectType.LINEAR_GRADIENT
                 EFFECT_SPARKLE -> ArtworkEffectType.SPARKLE
+                EFFECT_RADIAL_GRADIENT -> ArtworkEffectType.RADIAL_GRADIENT
                 else -> throw IllegalArgumentException(
                     "Unknown artwork effect $effectType",
                 )

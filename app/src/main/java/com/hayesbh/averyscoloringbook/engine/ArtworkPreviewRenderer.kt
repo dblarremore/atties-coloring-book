@@ -231,6 +231,7 @@ object ArtworkPreviewRenderer {
                     ArtworkEffectRenderer.configureStrokePaint(
                         strokePaint,
                         stroke.points,
+                        stroke.width,
                         stroke.effectStyle,
                     )
                 } else {

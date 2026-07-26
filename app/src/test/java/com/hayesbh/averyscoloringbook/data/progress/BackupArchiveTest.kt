@@ -29,7 +29,7 @@ class BackupArchiveTest {
             soundEnabled = true,
             immersiveMode = true,
             defaultTool = DefaultDrawingTool.FILL,
-            defaultEffect = DefaultDrawingEffect.SPARKLE,
+            defaultEffect = DefaultDrawingEffect.RADIAL_GRADIENT,
         )
         val drawing = BackupDrawingRecord(
             drawingId = "friendly_lion",

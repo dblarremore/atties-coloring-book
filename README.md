@@ -10,7 +10,8 @@ An offline-first Android coloring app designed for the Amazon Fire HD 10
 - Custom Android `View`/`Canvas` renderer embedded in Jetpack Compose
 - Brush, tap-to-fill, and stroke-only eraser tools
 - Twelve colors and three brush/eraser sizes
-- Solid, linear-gradient, and deterministic sparkle styles for brushes and fills
+- Solid, linear-gradient, radial-gradient, and deterministic sparkle styles
+  for brushes and fills
 - Optional strict clipping to the segment selected on pointer down
 - Undo and redo with a versioned, replayable command model
 - Automatic per-drawing progress restoration, including the redo tail
@@ -27,8 +28,7 @@ An offline-first Android coloring app designed for the Amazon Fire HD 10
 - Line art rendered above color
 - Host-side catalog validation
 
-Radial gradients and the expanded content catalog are planned but not
-implemented yet.
+The expanded content catalog is planned but not implemented yet.
 
 ## Saved progress
 
@@ -63,6 +63,8 @@ the device-validation phase.
 Gradient and sparkle commands store both colors and a 64-bit seed. The
 interactive canvas, checkpoint renderer, saved preview, undo/redo replay, and
 post-restart recovery therefore use the same shader and sparkle placement.
+Radial gradients use that seed to reproduce the same subtly offset highlight
+center across live drawing, checkpoints, previews, PNG export, and restart.
 
 Parent settings are reached by holding the Parent control for three seconds
 and answering which of two two-digit numbers is larger. Clearing a page uses

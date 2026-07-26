@@ -132,6 +132,7 @@ class ArtworkCheckpointRenderer(
             ArtworkEffectRenderer.configureStrokePaint(
                 strokePaint,
                 points,
+                width,
                 effectStyle,
             )
         } else {

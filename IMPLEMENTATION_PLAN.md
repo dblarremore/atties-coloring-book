@@ -40,7 +40,7 @@ Use this document as both the technical contract and the source for the implemen
 | M1 - Catalog shell | Categories, thumbnails, navigation, 250-item capacity | M0 project baseline | In progress - navigation, recent sorting, and progress badges complete; scale gate pending |
 | M2 - Core engine | Brush, fill, eraser, palette, width, undo/redo | M0 | Feature-complete locally - renderer golden and device gates pending |
 | M3 - Persistence | Journal, checkpoints, previews, recovery | M2 command model | Implemented locally - journal, bounded checkpoints/tail, Room summaries, previews, recovery, and autosave complete; device evidence deferred |
-| M4 - Effects/parent | Gradients, sparkles, settings, gate, export | M2-M3 | In progress - linear gradients, sparkles, parent controls, PNG export, and backup/restore implemented; radial gradient pending |
+| M4 - Effects/parent | Gradients, sparkles, settings, gate, export | M2-M3 | Implemented locally - all four styles, parent controls, PNG export, and backup/restore complete; device evidence deferred |
 | M5 - Content pipeline | SVG conversion, validation, 24 usability drawings | M0 definition format; M2 renderer | In progress - JSON contract, validator, and five drawings complete |
 | M6 - Family content | 100 licensed drawings in 10 categories | M5 | Not started |
 | M7 - Release hardening | Signing, backup, migration, full device evidence | M1-M6 | Not started |
@@ -219,6 +219,25 @@ Open gates after this slice:
 - Add the P1 radial-gradient variant.
 - Expand the validated drawing catalog and exercise its scale target.
 - Execute document-picker, backup/restore, parent-flow, renderer, lifecycle, and performance scenarios during the deferred emulator/device phase.
+
+### Implementation checkpoint - 26 July 2026 (radial gradients)
+
+The tenth local implementation slice completes the functional scope of M4:
+
+- A fourth Radial style for both brush strokes and region fills alongside Solid, Linear, and Sparkles.
+- Radial effect persistence using a new stable effect discriminator while retaining the existing command and effect payload layout for all previously saved actions.
+- Fully stored primary/secondary colors and seed; the seed deterministically offsets the radial center within geometry bounds.
+- Radius calculation that covers the complete region or padded stroke bounds, keeping the selected color at the perimeter and a lighter highlight near the center.
+- Shared shader construction across the interactive canvas, pending-stroke preview, raster checkpoint renderer, catalog preview renderer, PNG export renderer, undo/redo, journal replay, and post-restart recovery.
+- Radial selection in toddler-facing style controls and the parent default-style setting, including DataStore and `.acbbackup` settings round trips.
+- Forty-one passing JVM tests, including deterministic radial geometry, corner coverage, radial stroke/fill/checkpoint codec coverage, and all prior archive, recovery, command, and settings checks.
+- Fifteen compiled deferred instrumentation tests, including deterministic radial falloff and radial stroke checkpoint flattening.
+- Passing catalog validation, debug and minified release APK assembly, and lint with no errors.
+
+Open gates after this slice:
+
+- Expand the validated drawing catalog toward the M5 usability set and M1 scale target.
+- Execute radial pixel, document-picker, backup/restore, parent-flow, renderer, lifecycle, and performance scenarios during the deferred emulator/device phase.
 
 ### Work-item template
 
@@ -1207,4 +1226,4 @@ docs/
 | Strict mode | Stay-within-lines behavior that clips a stroke to its pointer-down region. |
 | Stroke checkpoint | Lossless raster of compacted older stroke/erase commands. |
 
-> **Next action:** Add deterministic radial-gradient commands/rendering and expose the style through parent defaults and toddler controls. Defer `connectedDebugAndroidTest`, Fire HD 10 installation, and memory/frame evidence until the dedicated device-validation phase.
+> **Next action:** Expand the validated drawing catalog toward the M5 usability set, then exercise the 250-entry M1 scale target without eagerly retaining full artwork. Defer `connectedDebugAndroidTest`, Fire HD 10 installation, and memory/frame evidence until the dedicated device-validation phase.

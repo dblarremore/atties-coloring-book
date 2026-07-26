@@ -225,6 +225,53 @@ class DrawingSurfaceViewTest {
     }
 
     @Test
+    fun radialGradientStrokeSurvivesCheckpointFlattening() {
+        val definition = twoRegionDrawing()
+        val renderer = ArtworkCheckpointRenderer(definition)
+        val checkpoint = renderer.createBitmap()
+        renderer.apply(
+            checkpoint,
+            listOf(
+                ArtworkCheckpointDelta(
+                    resultingRevision = 31,
+                    command = ArtworkCommand.AddEffectStroke(
+                        points = listOf(
+                            DrawingPoint(20f, 50f),
+                            DrawingPoint(80f, 50f),
+                        ),
+                        width = 30f,
+                        clippedRegionId = "left",
+                        style = ArtworkEffectStyle(
+                            type = ArtworkEffectType.RADIAL_GRADIENT,
+                            primaryColor = Color.BLUE,
+                            secondaryColor = Color.WHITE,
+                            seed = 13579,
+                        ),
+                    ),
+                ),
+            ),
+        )
+        val preview = ArtworkPreviewRenderer.render(
+            definition = definition,
+            session = ArtworkSession(
+                revision = 31,
+                checkpoint = ArtworkCheckpointState(
+                    revision = 31,
+                    strokeTouchedRegionIds = setOf("left"),
+                    hasVisibleStroke = true,
+                ),
+            ),
+            checkpointBitmap = checkpoint,
+            widthPx = 800,
+            heightPx = 400,
+        )
+
+        assertTrue(preview.getPixel(100, 200) != preview.getPixel(200, 200))
+        checkpoint.recycle()
+        preview.recycle()
+    }
+
+    @Test
     fun strictSparkleStrokeDoesNotStampAdjacentRegion() {
         lateinit var bitmap: Bitmap
 
@@ -301,6 +348,38 @@ class DrawingSurfaceViewTest {
         assertTrue(gradientBitmap.getPixel(100, 100) != gradientBitmap.getPixel(300, 300))
         assertTrue(firstSparkle.sameAs(secondSparkle))
         assertFalse(firstSparkle.sameAs(solid))
+    }
+
+    @Test
+    fun radialGradientFillReplaysDeterministicallyWithVisibleFalloff() {
+        val definition = twoRegionDrawing()
+        val radial = ArtworkEffectStyle(
+            type = ArtworkEffectType.RADIAL_GRADIENT,
+            primaryColor = Color.BLUE,
+            secondaryColor = Color.WHITE,
+            seed = 24680,
+        )
+        val session = ArtworkSession(
+            commands = listOf(
+                ArtworkCommand.SetRegionEffect("left", radial),
+            ),
+        )
+
+        val first = ArtworkPreviewRenderer.render(
+            definition,
+            session,
+            widthPx = 800,
+            heightPx = 400,
+        )
+        val second = ArtworkPreviewRenderer.render(
+            definition,
+            session,
+            widthPx = 800,
+            heightPx = 400,
+        )
+
+        assertTrue(first.sameAs(second))
+        assertTrue(first.getPixel(200, 200) != first.getPixel(40, 40))
     }
 
     private fun measuredView(): DrawingSurfaceView =

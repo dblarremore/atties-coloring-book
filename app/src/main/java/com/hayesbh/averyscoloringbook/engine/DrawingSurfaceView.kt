@@ -574,6 +574,7 @@ class DrawingSurfaceView @JvmOverloads constructor(
             ArtworkEffectRenderer.configureStrokePaint(
                 brushPaint,
                 stroke.points,
+                stroke.width,
                 stroke.effectStyle,
             )
         } else {

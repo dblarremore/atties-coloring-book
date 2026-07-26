@@ -50,6 +50,7 @@ sealed interface ArtworkCommand {
 enum class ArtworkEffectType {
     LINEAR_GRADIENT,
     SPARKLE,
+    RADIAL_GRADIENT,
 }
 
 data class ArtworkEffectStyle(

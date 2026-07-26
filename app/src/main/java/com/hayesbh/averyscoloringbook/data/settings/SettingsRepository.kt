@@ -23,6 +23,7 @@ enum class DefaultDrawingEffect {
     SOLID,
     LINEAR_GRADIENT,
     SPARKLE,
+    RADIAL_GRADIENT,
 }
 
 data class AppSettings(

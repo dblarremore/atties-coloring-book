@@ -67,7 +67,7 @@ class SettingsRepositoryTest {
             soundEnabled = true,
             immersiveMode = true,
             defaultTool = DefaultDrawingTool.FILL,
-            defaultEffect = DefaultDrawingEffect.LINEAR_GRADIENT,
+            defaultEffect = DefaultDrawingEffect.RADIAL_GRADIENT,
         )
 
         repository.replaceAll(restored)

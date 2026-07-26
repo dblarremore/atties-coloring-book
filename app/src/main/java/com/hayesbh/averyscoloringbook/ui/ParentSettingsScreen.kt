@@ -161,7 +161,8 @@ internal fun ParentSettingsScreen(
                 ChoiceRow(
                     choices = listOf(
                         DefaultDrawingEffect.SOLID to "Solid",
-                        DefaultDrawingEffect.LINEAR_GRADIENT to "Gradient",
+                        DefaultDrawingEffect.LINEAR_GRADIENT to "Linear",
+                        DefaultDrawingEffect.RADIAL_GRADIENT to "Radial",
                         DefaultDrawingEffect.SPARKLE to "Sparkles",
                     ),
                     selected = defaultEffect,
