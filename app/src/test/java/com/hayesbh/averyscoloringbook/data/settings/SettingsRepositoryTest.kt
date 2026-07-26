@@ -56,6 +56,24 @@ class SettingsRepositoryTest {
             SettingsRepository(dataStore).settings.first(),
         )
     }
+
+    @Test
+    fun restoreReplacesAllPreferencesAtomically() = runBlocking {
+        val repository = SettingsRepository(InMemoryPreferencesDataStore())
+        repository.setStrictMode(false)
+        repository.setDefaultTool(DefaultDrawingTool.ERASER)
+        val restored = AppSettings(
+            strictMode = true,
+            soundEnabled = true,
+            immersiveMode = true,
+            defaultTool = DefaultDrawingTool.FILL,
+            defaultEffect = DefaultDrawingEffect.LINEAR_GRADIENT,
+        )
+
+        repository.replaceAll(restored)
+
+        assertEquals(restored, repository.settings.first())
+    }
 }
 
 private class InMemoryPreferencesDataStore(

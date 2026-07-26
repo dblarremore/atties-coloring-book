@@ -3,8 +3,12 @@ package com.hayesbh.averyscoloringbook.ui
 import android.app.Activity
 import android.content.Context
 import android.content.ContextWrapper
+import android.net.Uri
+import android.provider.OpenableColumns
 import android.view.View
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -73,6 +77,7 @@ import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import com.hayesbh.averyscoloringbook.data.AssetCatalogRepository
+import com.hayesbh.averyscoloringbook.data.progress.BackupArchive
 import com.hayesbh.averyscoloringbook.data.progress.FileProgressRepository
 import com.hayesbh.averyscoloringbook.data.progress.DrawingProgressState
 import com.hayesbh.averyscoloringbook.data.progress.DrawingProgressSummary
@@ -88,6 +93,7 @@ import com.hayesbh.averyscoloringbook.model.ArtworkSession
 import com.hayesbh.averyscoloringbook.model.DrawingCatalog
 import com.hayesbh.averyscoloringbook.model.DrawingCatalogEntry
 import com.hayesbh.averyscoloringbook.model.DrawingDefinition
+import java.time.LocalDate
 import kotlinx.coroutines.launch
 
 private data class PaletteColor(
@@ -121,6 +127,11 @@ private enum class ParentAction {
     OPEN_SETTINGS,
     CLEAR_CURRENT_DRAWING,
 }
+
+private data class TransferNotice(
+    val message: String,
+    val isError: Boolean,
+)
 
 private val ActiveProgressStates = setOf(
     DrawingProgressState.IN_PROGRESS,
@@ -176,7 +187,94 @@ fun AverysColoringBookApp() {
     var showParentSettings by rememberSaveable { mutableStateOf(false) }
     var pendingParentAction by remember { mutableStateOf<ParentAction?>(null) }
     var clearAuthorizationDrawingId by remember { mutableStateOf<String?>(null) }
+    var transferInProgress by remember { mutableStateOf(false) }
+    var transferNotice by remember { mutableStateOf<TransferNotice?>(null) }
+    var pendingRestoreUri by remember { mutableStateOf<Uri?>(null) }
+    var pendingRestoreName by remember { mutableStateOf<String?>(null) }
     val selectedDrawing = selectedDrawingId?.let(catalog.drawingsById::get)
+
+    val pngExportLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument("image/png"),
+    ) { uri ->
+        val drawing = selectedDrawing
+        if (uri != null && drawing != null) {
+            transferInProgress = true
+            transferNotice = null
+            progressRepository.exportPngAsync(
+                definition = drawing,
+                openOutput = {
+                    checkNotNull(
+                        context.contentResolver.openOutputStream(uri, "w"),
+                    ) {
+                        "The selected file cannot be opened"
+                    }
+                },
+            ) { result ->
+                transferInProgress = false
+                transferNotice = result.fold(
+                    onSuccess = { exported ->
+                        TransferNotice(
+                            message = "Saved ${drawing.title} as a " +
+                                "${exported.widthPx} × ${exported.heightPx} PNG.",
+                            isError = false,
+                        )
+                    },
+                    onFailure = {
+                        TransferNotice(
+                            message = "The picture could not be exported.",
+                            isError = true,
+                        )
+                    },
+                )
+            }
+        }
+    }
+    val backupExportLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument(BackupArchive.MIME_TYPE),
+    ) { uri ->
+        if (uri != null) {
+            transferInProgress = true
+            transferNotice = null
+            progressRepository.exportBackupAsync(
+                definitions = catalog.drawingsById,
+                settings = effectiveSettings,
+                appVersion = context.applicationVersionName(),
+                openOutput = {
+                    checkNotNull(
+                        context.contentResolver.openOutputStream(uri, "w"),
+                    ) {
+                        "The selected file cannot be opened"
+                    }
+                },
+            ) { result ->
+                transferInProgress = false
+                transferNotice = result.fold(
+                    onSuccess = { exported ->
+                        TransferNotice(
+                            message = "Backup saved with " +
+                                "${exported.drawingCount} drawing" +
+                                if (exported.drawingCount == 1) "." else "s.",
+                            isError = false,
+                        )
+                    },
+                    onFailure = {
+                        TransferNotice(
+                            message = "The backup could not be saved.",
+                            isError = true,
+                        )
+                    },
+                )
+            }
+        }
+    }
+    val backupImportLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument(),
+    ) { uri ->
+        if (uri != null) {
+            pendingRestoreUri = uri
+            pendingRestoreName = context.documentDisplayName(uri)
+        }
+    }
 
     BackHandler(enabled = showParentSettings || selectedDrawing != null) {
         if (showParentSettings) {
@@ -220,6 +318,31 @@ fun AverysColoringBookApp() {
                 coroutineScope.launch {
                     settingsRepository.setDefaultEffect(effect)
                 }
+            },
+            currentDrawingTitle = selectedDrawing?.title,
+            transferInProgress = transferInProgress,
+            transferMessage = transferNotice?.message,
+            transferMessageIsError = transferNotice?.isError == true,
+            onExportCurrentDrawing = {
+                selectedDrawing?.let { drawing ->
+                    pngExportLauncher.launch(
+                        "${drawing.title.toSafeFileName()}.png",
+                    )
+                }
+            },
+            onSaveBackup = {
+                backupExportLauncher.launch(
+                    "averys-coloring-book-${LocalDate.now()}." +
+                        BackupArchive.FILE_EXTENSION,
+                )
+            },
+            onRestoreBackup = {
+                backupImportLauncher.launch(
+                    arrayOf(
+                        BackupArchive.MIME_TYPE,
+                        "application/octet-stream",
+                    ),
+                )
             },
             onBack = { showParentSettings = false },
         )
@@ -266,6 +389,117 @@ fun AverysColoringBookApp() {
                     null -> Unit
                 }
                 pendingParentAction = null
+            },
+        )
+    }
+
+    val restoreUri = pendingRestoreUri
+    if (restoreUri != null) {
+        val backupName = pendingRestoreName ?: "selected backup"
+        AlertDialog(
+            onDismissRequest = {
+                pendingRestoreUri = null
+                pendingRestoreName = null
+            },
+            title = { Text("Restore $backupName?") },
+            text = {
+                Text(
+                    "Newer saved drawings on this tablet will be kept. " +
+                        "Parent settings will be replaced by the backup.",
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        pendingRestoreUri = null
+                        pendingRestoreName = null
+                        transferInProgress = true
+                        transferNotice = null
+                        progressRepository.importBackupAsync(
+                            definitions = catalog.drawingsById,
+                            openInput = {
+                                checkNotNull(
+                                    context.contentResolver.openInputStream(
+                                        restoreUri,
+                                    ),
+                                ) {
+                                    "The selected backup cannot be opened"
+                                }
+                            },
+                        ) { result ->
+                            result.fold(
+                                onSuccess = { imported ->
+                                    optimisticStrictMode =
+                                        imported.settings.strictMode
+                                    coroutineScope.launch {
+                                        val settingsResult = runCatching {
+                                            settingsRepository.replaceAll(
+                                                imported.settings,
+                                            )
+                                        }
+                                        if (settingsResult.isFailure) {
+                                            optimisticStrictMode = null
+                                        }
+                                        transferInProgress = false
+                                        transferNotice = TransferNotice(
+                                            message = if (settingsResult.isSuccess) {
+                                                "Restored " +
+                                                    "${imported.restoredDrawingCount} " +
+                                                    "drawing" +
+                                                    if (
+                                                        imported.restoredDrawingCount == 1
+                                                    ) {
+                                                        "."
+                                                    } else {
+                                                        "s."
+                                                    } +
+                                                    if (
+                                                        imported.skippedDrawingCount > 0
+                                                    ) {
+                                                        " Kept " +
+                                                            "${imported.skippedDrawingCount} " +
+                                                            "newer drawing" +
+                                                            if (
+                                                                imported.skippedDrawingCount == 1
+                                                            ) {
+                                                                "."
+                                                            } else {
+                                                                "s."
+                                                            }
+                                                    } else {
+                                                        ""
+                                                    }
+                                            } else {
+                                                "Drawings were restored, but parent " +
+                                                    "settings could not be restored."
+                                            },
+                                            isError = settingsResult.isFailure,
+                                        )
+                                    }
+                                },
+                                onFailure = {
+                                    transferInProgress = false
+                                    transferNotice = TransferNotice(
+                                        message = "The backup could not be fully restored.",
+                                        isError = true,
+                                    )
+                                },
+                            )
+                        }
+                    },
+                ) {
+                    Text("Restore backup")
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = {
+                        pendingRestoreUri = null
+                        pendingRestoreName = null
+                    },
+                ) {
+                    Text("Cancel")
+                }
             },
         )
     }
@@ -1139,4 +1373,39 @@ private fun DefaultDrawingEffect.toDrawingEffect(): DrawingEffect = when (this) 
     DefaultDrawingEffect.SOLID -> DrawingEffect.SOLID
     DefaultDrawingEffect.LINEAR_GRADIENT -> DrawingEffect.LINEAR_GRADIENT
     DefaultDrawingEffect.SPARKLE -> DrawingEffect.SPARKLE
+}
+
+private fun Context.documentDisplayName(uri: Uri): String =
+    runCatching {
+        contentResolver.query(
+            uri,
+            arrayOf(OpenableColumns.DISPLAY_NAME),
+            null,
+            null,
+            null,
+        )?.use { cursor ->
+            if (cursor.moveToFirst()) {
+                cursor.getString(0)
+            } else {
+                null
+            }
+        }
+    }.getOrNull()
+        ?.takeIf(String::isNotBlank)
+        ?.take(100)
+        ?: "selected backup"
+
+private fun Context.applicationVersionName(): String =
+    runCatching {
+        packageManager.getPackageInfo(packageName, 0).versionName
+    }.getOrNull()
+        ?.takeIf(String::isNotBlank)
+        ?: "unknown"
+
+private fun String.toSafeFileName(): String {
+    val safe = lowercase()
+        .replace(Regex("[^a-z0-9]+"), "-")
+        .trim('-')
+        .take(80)
+    return safe.ifBlank { "coloring-page" }
 }

@@ -1,10 +1,14 @@
 package com.hayesbh.averyscoloringbook.data.progress
 
 import android.content.Context
+import android.graphics.BitmapFactory
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.hayesbh.averyscoloringbook.engine.ArtworkHistory
+import com.hayesbh.averyscoloringbook.data.settings.AppSettings
+import com.hayesbh.averyscoloringbook.data.settings.DefaultDrawingEffect
+import com.hayesbh.averyscoloringbook.data.settings.DefaultDrawingTool
 import com.hayesbh.averyscoloringbook.model.ArtworkCommand
 import com.hayesbh.averyscoloringbook.model.ArtworkMutation
 import com.hayesbh.averyscoloringbook.model.ArtworkSession
@@ -12,6 +16,8 @@ import com.hayesbh.averyscoloringbook.model.DrawingDefinition
 import com.hayesbh.averyscoloringbook.model.DrawingRegion
 import com.hayesbh.averyscoloringbook.model.DrawingViewBox
 import java.io.File
+import java.io.ByteArrayInputStream
+import java.io.ByteArrayOutputStream
 import java.io.FileOutputStream
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
@@ -140,6 +146,129 @@ class FileProgressRepositoryTest {
         }
     }
 
+    @Test
+    fun backupRoundTripRestoresProgressAndSettings() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val sourceRoot = File(context.cacheDir, "backup-source-${System.nanoTime()}")
+        val targetRoot = File(context.cacheDir, "backup-target-${System.nanoTime()}")
+        val sourceDatabase = Room.inMemoryDatabaseBuilder(
+            context,
+            DrawingProgressDatabase::class.java,
+        ).allowMainThreadQueries().build()
+        val targetDatabase = Room.inMemoryDatabaseBuilder(
+            context,
+            DrawingProgressDatabase::class.java,
+        ).allowMainThreadQueries().build()
+        val sourceRepository = FileProgressRepository.createForTesting(
+            sourceRoot,
+            sourceDatabase,
+        )
+        val targetRepository = FileProgressRepository.createForTesting(
+            targetRoot,
+            targetDatabase,
+        )
+        try {
+            val definition = definition()
+            val command = ArtworkCommand.SetRegionColor(
+                regionId = "body",
+                color = 0xFFFF0000.toInt(),
+            )
+            val session = ArtworkHistory().commit(command)
+            awaitSave(
+                repository = sourceRepository,
+                definition = definition,
+                session = session,
+                mutation = ArtworkMutation.Commit(command),
+            )
+            val settings = AppSettings(
+                strictMode = false,
+                soundEnabled = true,
+                immersiveMode = true,
+                defaultTool = DefaultDrawingTool.FILL,
+                defaultEffect = DefaultDrawingEffect.SPARKLE,
+            )
+            val bytes = ByteArrayOutputStream()
+            val exportResult = awaitBackupExport(
+                repository = sourceRepository,
+                definitions = mapOf(definition.id to definition),
+                settings = settings,
+                output = bytes,
+            )
+
+            assertEquals(1, exportResult.drawingCount)
+            val importResult = awaitBackupImport(
+                repository = targetRepository,
+                definitions = mapOf(definition.id to definition),
+                bytes = bytes.toByteArray(),
+            )
+            val restored = awaitLoad(targetRepository, definition)
+
+            assertEquals(1, importResult.restoredDrawingCount)
+            assertEquals(0, importResult.skippedDrawingCount)
+            assertEquals(settings, importResult.settings)
+            assertEquals(session, restored.session)
+            restored.checkpointBitmap?.recycle()
+
+            val repeatedImport = awaitBackupImport(
+                repository = targetRepository,
+                definitions = mapOf(definition.id to definition),
+                bytes = bytes.toByteArray(),
+            )
+            assertEquals(0, repeatedImport.restoredDrawingCount)
+            assertEquals(1, repeatedImport.skippedDrawingCount)
+        } finally {
+            sourceRepository.closeForTesting()
+            targetRepository.closeForTesting()
+            sourceDatabase.close()
+            targetDatabase.close()
+            sourceRoot.deleteRecursively()
+            targetRoot.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun pngExportRendersCurrentArtwork() {
+        withRepository { _, _, repository ->
+            val definition = definition()
+            val red = 0xFFFF0000.toInt()
+            val command = ArtworkCommand.SetRegionColor("body", red)
+            val session = ArtworkHistory().commit(command)
+            awaitSave(
+                repository = repository,
+                definition = definition,
+                session = session,
+                mutation = ArtworkMutation.Commit(command),
+            )
+            val output = ByteArrayOutputStream()
+            val latch = CountDownLatch(1)
+            var result: Result<ArtworkExportResult>? = null
+            repository.exportPngAsync(
+                definition = definition,
+                openOutput = { output },
+            ) {
+                result = it
+                latch.countDown()
+            }
+            assertTrue(
+                "Timed out exporting PNG",
+                latch.await(15, TimeUnit.SECONDS),
+            )
+            val exported = requireNotNull(result).getOrThrow()
+            val bitmap = BitmapFactory.decodeByteArray(
+                output.toByteArray(),
+                0,
+                output.size(),
+            )
+            try {
+                assertEquals(2048, exported.widthPx)
+                assertEquals(2048, exported.heightPx)
+                assertEquals(red, bitmap.getPixel(1024, 1024))
+            } finally {
+                bitmap.recycle()
+            }
+        }
+    }
+
     private fun awaitSave(
         repository: FileProgressRepository,
         definition: DrawingDefinition,
@@ -167,6 +296,45 @@ class FileProgressRepositoryTest {
             latch.countDown()
         }
         assertTrue("Timed out loading progress", latch.await(15, TimeUnit.SECONDS))
+        return requireNotNull(result).getOrThrow()
+    }
+
+    private fun awaitBackupExport(
+        repository: FileProgressRepository,
+        definitions: Map<String, DrawingDefinition>,
+        settings: AppSettings,
+        output: ByteArrayOutputStream,
+    ): BackupExportResult {
+        val latch = CountDownLatch(1)
+        var result: Result<BackupExportResult>? = null
+        repository.exportBackupAsync(
+            definitions = definitions,
+            settings = settings,
+            appVersion = "test",
+            openOutput = { output },
+        ) {
+            result = it
+            latch.countDown()
+        }
+        assertTrue("Timed out exporting backup", latch.await(15, TimeUnit.SECONDS))
+        return requireNotNull(result).getOrThrow()
+    }
+
+    private fun awaitBackupImport(
+        repository: FileProgressRepository,
+        definitions: Map<String, DrawingDefinition>,
+        bytes: ByteArray,
+    ): BackupImportResult {
+        val latch = CountDownLatch(1)
+        var result: Result<BackupImportResult>? = null
+        repository.importBackupAsync(
+            definitions = definitions,
+            openInput = { ByteArrayInputStream(bytes) },
+        ) {
+            result = it
+            latch.countDown()
+        }
+        assertTrue("Timed out importing backup", latch.await(15, TimeUnit.SECONDS))
         return requireNotNull(result).getOrThrow()
     }
 

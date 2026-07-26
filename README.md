@@ -22,11 +22,13 @@ An offline-first Android coloring app designed for the Amazon Fire HD 10
   default tool/style, persisted with DataStore
 - Three-second Parent hold plus randomized larger-number challenge
 - Parent-gated page clearing with a named second confirmation
+- Parent-gated PNG export through Android's document picker
+- Checksummed `.acbbackup` export and staged newer-wins restore
 - Line art rendered above color
 - Host-side catalog validation
 
-Radial gradients, backup/export, and the expanded content catalog are planned
-but not implemented yet.
+Radial gradients and the expanded content catalog are planned but not
+implemented yet.
 
 ## Saved progress
 
@@ -67,6 +69,13 @@ and answering which of two two-digit numbers is larger. Clearing a page uses
 the same hold and number check, followed by a confirmation naming the drawing.
 The gate prevents accidental toddler access; it is not intended as
 authentication.
+
+Backups are ZIP-based `.acbbackup` files containing a versioned manifest,
+database metadata, parent settings, and the current session, journal, and
+checkpoint for each saved drawing. Restore validates bounded entry sizes,
+paths, SHA-256 checksums, schemas, replay, and checkpoint dimensions in
+staging before replacing progress. Existing drawings with newer timestamps
+are kept.
 
 ## Build
 

@@ -14,6 +14,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
@@ -41,6 +42,13 @@ internal fun ParentSettingsScreen(
     onImmersiveModeChanged: (Boolean) -> Unit,
     onDefaultToolChanged: (DefaultDrawingTool) -> Unit,
     onDefaultEffectChanged: (DefaultDrawingEffect) -> Unit,
+    currentDrawingTitle: String?,
+    transferInProgress: Boolean,
+    transferMessage: String?,
+    transferMessageIsError: Boolean,
+    onExportCurrentDrawing: () -> Unit,
+    onSaveBackup: () -> Unit,
+    onRestoreBackup: () -> Unit,
     onBack: () -> Unit,
 ) {
     var strictMode by remember(settings.strictMode) { mutableStateOf(settings.strictMode) }
@@ -161,6 +169,100 @@ internal fun ParentSettingsScreen(
                         defaultEffect = effect
                         onDefaultEffectChanged(effect)
                     },
+                )
+
+                SettingsSectionDivider()
+                Text(
+                    text = "Files and backup",
+                    style = MaterialTheme.typography.headlineSmall,
+                    fontWeight = FontWeight.Bold,
+                )
+                if (currentDrawingTitle != null) {
+                    Button(
+                        onClick = onExportCurrentDrawing,
+                        enabled = !transferInProgress,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 64.dp),
+                    ) {
+                        Text(
+                            text = "Export $currentDrawingTitle as PNG",
+                            fontSize = 18.sp,
+                        )
+                    }
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    Button(
+                        onClick = onSaveBackup,
+                        enabled = !transferInProgress,
+                        modifier = Modifier
+                            .weight(1f)
+                            .heightIn(min = 64.dp),
+                    ) {
+                        Text("Save backup", fontSize = 18.sp)
+                    }
+                    OutlinedButton(
+                        onClick = onRestoreBackup,
+                        enabled = !transferInProgress,
+                        modifier = Modifier
+                            .weight(1f)
+                            .heightIn(min = 64.dp),
+                    ) {
+                        Text("Restore backup", fontSize = 18.sp)
+                    }
+                }
+                if (transferInProgress) {
+                    Surface(
+                        color = MaterialTheme.colorScheme.secondaryContainer,
+                        shape = MaterialTheme.shapes.large,
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(18.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(14.dp),
+                        ) {
+                            CircularProgressIndicator()
+                            Text(
+                                text = "Working… Keep the app open.",
+                                style = MaterialTheme.typography.bodyLarge,
+                                fontWeight = FontWeight.Bold,
+                            )
+                        }
+                    }
+                } else if (transferMessage != null) {
+                    Surface(
+                        color = if (transferMessageIsError) {
+                            MaterialTheme.colorScheme.errorContainer
+                        } else {
+                            MaterialTheme.colorScheme.tertiaryContainer
+                        },
+                        contentColor = if (transferMessageIsError) {
+                            MaterialTheme.colorScheme.onErrorContainer
+                        } else {
+                            MaterialTheme.colorScheme.onTertiaryContainer
+                        },
+                        shape = MaterialTheme.shapes.large,
+                    ) {
+                        Text(
+                            text = transferMessage,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(18.dp),
+                            style = MaterialTheme.typography.bodyLarge,
+                            fontWeight = FontWeight.Bold,
+                        )
+                    }
+                }
+                Text(
+                    text = "Backups include saved drawing progress and parent settings. " +
+                        "A restore keeps drawings that are newer on this tablet.",
+                    style = MaterialTheme.typography.bodyLarge,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
 
                 SettingsSectionDivider()

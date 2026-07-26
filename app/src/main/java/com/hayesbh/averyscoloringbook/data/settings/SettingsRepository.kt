@@ -92,6 +92,16 @@ class SettingsRepository internal constructor(
         }
     }
 
+    suspend fun replaceAll(settings: AppSettings) {
+        dataStore.edit { preferences ->
+            preferences[STRICT_MODE] = settings.strictMode
+            preferences[SOUND_ENABLED] = settings.soundEnabled
+            preferences[IMMERSIVE_MODE] = settings.immersiveMode
+            preferences[DEFAULT_TOOL] = settings.defaultTool.name
+            preferences[DEFAULT_EFFECT] = settings.defaultEffect.name
+        }
+    }
+
     companion object {
         private val STRICT_MODE = booleanPreferencesKey("strict_mode")
         private val SOUND_ENABLED = booleanPreferencesKey("sound_enabled")

@@ -66,8 +66,8 @@ internal fun createParentChallenge(random: Random = Random.Default): ParentChall
 
 @Composable
 internal fun ParentHoldButton(
-    label: String = "Parent",
     modifier: Modifier = Modifier,
+    label: String = "Parent",
     onHoldComplete: () -> Unit,
 ) {
     var holding by remember { mutableStateOf(false) }

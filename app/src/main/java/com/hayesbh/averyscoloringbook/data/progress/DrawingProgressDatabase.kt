@@ -32,6 +32,12 @@ interface DrawingProgressDao {
     @Query("SELECT * FROM drawing_progress")
     fun observeAll(): Flow<List<DrawingProgressEntity>>
 
+    @Query("SELECT * FROM drawing_progress")
+    fun getAllForBackup(): List<DrawingProgressEntity>
+
+    @Query("SELECT * FROM drawing_progress WHERE drawingId = :drawingId")
+    fun getByDrawingId(drawingId: String): DrawingProgressEntity?
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     fun upsert(progress: DrawingProgressEntity)
 }
@@ -58,4 +64,3 @@ abstract class DrawingProgressDatabase : RoomDatabase() {
             }
     }
 }
-

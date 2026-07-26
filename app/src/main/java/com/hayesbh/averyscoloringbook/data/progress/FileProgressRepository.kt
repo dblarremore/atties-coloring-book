@@ -5,6 +5,7 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.os.Handler
 import android.os.Looper
+import com.hayesbh.averyscoloringbook.data.settings.AppSettings
 import com.hayesbh.averyscoloringbook.engine.ArtworkCheckpointRenderer
 import com.hayesbh.averyscoloringbook.engine.ArtworkHistory
 import com.hayesbh.averyscoloringbook.engine.ArtworkPreviewRenderer
@@ -14,12 +15,16 @@ import com.hayesbh.averyscoloringbook.model.ArtworkSession
 import com.hayesbh.averyscoloringbook.model.DrawingDefinition
 import java.io.File
 import java.io.FileOutputStream
+import java.io.InputStream
+import java.io.OutputStream
 import java.nio.file.AtomicMoveNotSupportedException
 import java.nio.file.Files
 import java.nio.file.StandardCopyOption
+import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
+import kotlin.math.roundToInt
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 
@@ -27,6 +32,23 @@ data class RecoveredArtworkSession(
     val session: ArtworkSession,
     val wasRepaired: Boolean,
     val checkpointBitmap: Bitmap? = null,
+)
+
+data class ArtworkExportResult(
+    val drawingId: String,
+    val widthPx: Int,
+    val heightPx: Int,
+)
+
+data class BackupExportResult(
+    val drawingCount: Int,
+    val createdAtEpochMs: Long,
+)
+
+data class BackupImportResult(
+    val restoredDrawingCount: Int,
+    val skippedDrawingCount: Int,
+    val settings: AppSettings,
 )
 
 class FileProgressRepository private constructor(
@@ -46,6 +68,7 @@ class FileProgressRepository private constructor(
     private val latestQueuedRevision = ConcurrentHashMap<String, Long>()
     private val latestUpdatedAtEpochMs = ConcurrentHashMap<String, Long>()
     private val checkpointRevisions = ConcurrentHashMap<String, Long>()
+    private val previewGenerations = ConcurrentHashMap<String, Long>()
     private val durableRevisions = mutableMapOf<String, Long>()
     private val durableSessions = mutableMapOf<String, ArtworkSession>()
     private val journalRecordCounts = mutableMapOf<String, Int>()
@@ -74,6 +97,8 @@ class FileProgressRepository private constructor(
                         journalFile(definition.id).exists()
                     ) {
                         val recovered = loadBlocking(definition)
+                        val previewGeneration =
+                            currentPreviewGeneration(definition.id)
                         previewWriter.execute {
                             try {
                                 runCatching {
@@ -81,6 +106,7 @@ class FileProgressRepository private constructor(
                                         definition,
                                         recovered.session,
                                         recovered.checkpointBitmap,
+                                        previewGeneration,
                                     )
                                 }
                             } finally {
@@ -145,6 +171,7 @@ class FileProgressRepository private constructor(
             }
             if (result.isSuccess) {
                 val checkpointBitmap = durableCheckpointBitmaps[drawingId]
+                val previewGeneration = currentPreviewGeneration(drawingId)
                 previewWriter.execute {
                     val previewRelativePath = runCatching {
                         writePreview(
@@ -152,9 +179,13 @@ class FileProgressRepository private constructor(
                             session = session,
                             expectedRevision = session.revision,
                             checkpointBitmap = checkpointBitmap,
+                            expectedGeneration = previewGeneration,
                         )
                     }.getOrNull()
-                    if (previewRelativePath != null) {
+                    if (
+                        previewRelativePath != null &&
+                        currentPreviewGeneration(drawingId) == previewGeneration
+                    ) {
                         runCatching {
                             writeSummary(
                                 definition = definition,
@@ -168,6 +199,522 @@ class FileProgressRepository private constructor(
             mainHandler.post { callback(result) }
         }
     }
+
+    fun exportPngAsync(
+        definition: DrawingDefinition,
+        openOutput: () -> OutputStream,
+        callback: (Result<ArtworkExportResult>) -> Unit,
+    ) {
+        requireSafeDrawingId(definition.id)
+        worker.execute {
+            val result = runCatching {
+                val recovered = loadBlocking(definition)
+                val dimensions = exportDimensions(definition)
+                val bitmap = try {
+                    ArtworkPreviewRenderer.render(
+                        definition = definition,
+                        session = recovered.session,
+                        checkpointBitmap = recovered.checkpointBitmap,
+                        widthPx = dimensions.first,
+                        heightPx = dimensions.second,
+                    )
+                } finally {
+                    recovered.checkpointBitmap
+                        ?.takeUnless { it.isRecycled }
+                        ?.recycle()
+                }
+                try {
+                    openOutput().use { output ->
+                        check(
+                            bitmap.compress(
+                                Bitmap.CompressFormat.PNG,
+                                PNG_EXPORT_QUALITY,
+                                output,
+                            ),
+                        ) {
+                            "Cannot encode exported artwork"
+                        }
+                        output.flush()
+                    }
+                } finally {
+                    bitmap.recycle()
+                }
+                ArtworkExportResult(
+                    drawingId = definition.id,
+                    widthPx = dimensions.first,
+                    heightPx = dimensions.second,
+                )
+            }
+            mainHandler.post { callback(result) }
+        }
+    }
+
+    fun exportBackupAsync(
+        definitions: Map<String, DrawingDefinition>,
+        settings: AppSettings,
+        appVersion: String,
+        openOutput: () -> OutputStream,
+        callback: (Result<BackupExportResult>) -> Unit,
+    ) {
+        worker.execute {
+            val result = runCatching {
+                exportBackupBlocking(
+                    definitions = definitions,
+                    settings = settings,
+                    appVersion = appVersion,
+                    openOutput = openOutput,
+                )
+            }
+            mainHandler.post { callback(result) }
+        }
+    }
+
+    fun importBackupAsync(
+        definitions: Map<String, DrawingDefinition>,
+        openInput: () -> InputStream,
+        callback: (Result<BackupImportResult>) -> Unit,
+    ) {
+        worker.execute {
+            val result = runCatching {
+                importBackupBlocking(
+                    definitions = definitions,
+                    openInput = openInput,
+                )
+            }
+            mainHandler.post { callback(result) }
+        }
+    }
+
+    private fun exportBackupBlocking(
+        definitions: Map<String, DrawingDefinition>,
+        settings: AppSettings,
+        appVersion: String,
+        openOutput: () -> OutputStream,
+    ): BackupExportResult {
+        check(progressRoot.isDirectory || progressRoot.mkdirs()) {
+            "Cannot create progress directory"
+        }
+
+        for (definition in definitions.values) {
+            if (
+                sessionFile(definition.id).exists() ||
+                journalFile(definition.id).exists()
+            ) {
+                loadBlocking(definition).checkpointBitmap
+                    ?.takeUnless { it.isRecycled }
+                    ?.recycle()
+            }
+        }
+
+        val temporaryRoot = File(
+            progressRoot,
+            ".backup-build-${UUID.randomUUID()}",
+        )
+        check(temporaryRoot.mkdirs()) { "Cannot create backup workspace" }
+        try {
+            val databaseEntries = database.progressDao()
+                .getAllForBackup()
+                .associateBy(DrawingProgressEntity::drawingId)
+            val drawingRecords = mutableListOf<BackupDrawingRecord>()
+            val sources = mutableListOf<BackupArchiveSource>()
+
+            progressRoot.listFiles()
+                .orEmpty()
+                .filter { directory ->
+                    directory.isDirectory &&
+                        SAFE_DRAWING_ID.matches(directory.name)
+                }
+                .sortedBy(File::getName)
+                .forEach { directory ->
+                    val drawingId = directory.name
+                    val sessionFile = File(directory, SESSION_FILE_NAME)
+                    val journalFile = File(directory, JOURNAL_FILE_NAME)
+                    if (!sessionFile.isFile && !journalFile.isFile) return@forEach
+                    require(sessionFile.isFile && journalFile.isFile) {
+                        "Progress is incomplete for $drawingId"
+                    }
+
+                    val decodedSession = ArtworkSessionCodec.decode(sessionFile.readBytes())
+                    require(
+                        decodedSession.drawingId == drawingId &&
+                            !decodedSession.needsRepair,
+                    ) {
+                        "Progress session is invalid for $drawingId"
+                    }
+                    val decodedJournal = ArtworkJournalCodec.decode(journalFile.readBytes())
+                    require(
+                        decodedJournal.drawingId == drawingId &&
+                            decodedJournal.contentVersion == decodedSession.contentVersion &&
+                            !decodedJournal.needsRepair,
+                    ) {
+                        "Progress journal is invalid for $drawingId"
+                    }
+
+                    val updatedAtEpochMs = databaseEntries[drawingId]
+                        ?.updatedAtEpochMs
+                        ?: maxOf(sessionFile.lastModified(), journalFile.lastModified())
+                    drawingRecords += BackupDrawingRecord(
+                        drawingId = drawingId,
+                        contentVersion = decodedSession.contentVersion,
+                        updatedAtEpochMs = updatedAtEpochMs.coerceAtLeast(0),
+                    )
+                    sources += BackupArchiveSource(
+                        path = BackupArchive.drawingPath(
+                            drawingId,
+                            SESSION_FILE_NAME,
+                        ),
+                        file = sessionFile,
+                    )
+                    sources += BackupArchiveSource(
+                        path = BackupArchive.drawingPath(
+                            drawingId,
+                            JOURNAL_FILE_NAME,
+                        ),
+                        file = journalFile,
+                    )
+
+                    val checkpointRevision =
+                        decodedSession.session.checkpoint.revision
+                    if (checkpointRevision > 0) {
+                        val checkpoint = checkpointFile(
+                            drawingId,
+                            checkpointRevision,
+                        )
+                        require(checkpoint.isFile) {
+                            "Progress checkpoint is missing for $drawingId"
+                        }
+                        sources += BackupArchiveSource(
+                            path = BackupArchive.drawingPath(
+                                drawingId,
+                                checkpoint.name,
+                            ),
+                            file = checkpoint,
+                        )
+                    }
+                }
+
+            val databaseExport = File(temporaryRoot, BACKUP_DATABASE_FILE_NAME)
+            writeSyncedFile(
+                databaseExport,
+                BackupJsonCodec.encodeDatabase(drawingRecords),
+            )
+            sources += BackupArchiveSource(
+                path = BACKUP_DATABASE_FILE_NAME,
+                file = databaseExport,
+            )
+            val settingsExport = File(temporaryRoot, BACKUP_SETTINGS_FILE_NAME)
+            writeSyncedFile(
+                settingsExport,
+                BackupJsonCodec.encodeSettings(settings),
+            )
+            sources += BackupArchiveSource(
+                path = BACKUP_SETTINGS_FILE_NAME,
+                file = settingsExport,
+            )
+
+            val createdAtEpochMs = System.currentTimeMillis()
+            openOutput().use { output ->
+                BackupArchive.write(
+                    output = output,
+                    appVersion = appVersion,
+                    createdAtEpochMs = createdAtEpochMs,
+                    drawings = drawingRecords,
+                    sources = sources,
+                )
+            }
+            return BackupExportResult(
+                drawingCount = drawingRecords.size,
+                createdAtEpochMs = createdAtEpochMs,
+            )
+        } finally {
+            temporaryRoot.deleteRecursively()
+        }
+    }
+
+    private fun importBackupBlocking(
+        definitions: Map<String, DrawingDefinition>,
+        openInput: () -> InputStream,
+    ): BackupImportResult {
+        previewWriter.submit {}.get(
+            PREVIEW_DRAIN_TIMEOUT_SECONDS,
+            TimeUnit.SECONDS,
+        )
+        check(progressRoot.isDirectory || progressRoot.mkdirs()) {
+            "Cannot create progress directory"
+        }
+        val importRoot = File(
+            progressRoot,
+            ".backup-import-${UUID.randomUUID()}",
+        )
+        check(importRoot.mkdirs()) { "Cannot create backup import workspace" }
+        try {
+            val archiveFile = File(importRoot, "source.${BackupArchive.FILE_EXTENSION}")
+            openInput().use { input ->
+                BackupArchive.copyInputToFile(input, archiveFile)
+            }
+            val extracted = BackupArchive.extractAndValidate(
+                archiveFile = archiveFile,
+                stagingDirectory = File(importRoot, "staging"),
+            )
+            val settings = BackupJsonCodec.decodeSettings(
+                File(
+                    extracted.stagingDirectory,
+                    BACKUP_SETTINGS_FILE_NAME,
+                ).readBytes(),
+            )
+            val databaseRecords = BackupJsonCodec.decodeDatabase(
+                File(
+                    extracted.stagingDirectory,
+                    BACKUP_DATABASE_FILE_NAME,
+                ).readBytes(),
+            )
+            require(
+                databaseRecords.sortedBy(BackupDrawingRecord::drawingId) ==
+                    extracted.manifest.drawings.sortedBy(
+                        BackupDrawingRecord::drawingId,
+                    ),
+            ) {
+                "Backup database export does not match the manifest"
+            }
+
+            for (record in extracted.manifest.drawings) {
+                validateStagedDrawing(
+                    record = record,
+                    stagingDirectory = extracted.stagingDirectory,
+                    definition = definitions[record.drawingId],
+                )
+            }
+
+            var restoredCount = 0
+            var skippedCount = 0
+            for (record in extracted.manifest.drawings) {
+                val targetDirectory = File(progressRoot, record.drawingId)
+                val currentUpdatedAtEpochMs = database.progressDao()
+                    .getByDrawingId(record.drawingId)
+                    ?.updatedAtEpochMs
+                    ?: targetDirectory.listFiles()
+                        .orEmpty()
+                        .maxOfOrNull(File::lastModified)
+                        .orEmptyTimestamp()
+                if (
+                    targetDirectory.isDirectory &&
+                    record.updatedAtEpochMs <= currentUpdatedAtEpochMs
+                ) {
+                    skippedCount += 1
+                    continue
+                }
+
+                val stagedDirectory = File(
+                    extracted.stagingDirectory,
+                    "drawings/${record.drawingId}",
+                )
+                stagedDirectory.walkTopDown()
+                    .filter(File::isFile)
+                    .forEach { file ->
+                        file.setLastModified(record.updatedAtEpochMs)
+                    }
+                installStagedDrawing(
+                    drawingId = record.drawingId,
+                    stagedDirectory = stagedDirectory,
+                    definition = definitions[record.drawingId],
+                )
+                restoredCount += 1
+            }
+            return BackupImportResult(
+                restoredDrawingCount = restoredCount,
+                skippedDrawingCount = skippedCount,
+                settings = settings,
+            )
+        } finally {
+            importRoot.deleteRecursively()
+        }
+    }
+
+    private fun validateStagedDrawing(
+        record: BackupDrawingRecord,
+        stagingDirectory: File,
+        definition: DrawingDefinition?,
+    ) {
+        val drawingDirectory = File(
+            stagingDirectory,
+            "drawings/${record.drawingId}",
+        )
+        val sessionFile = File(drawingDirectory, SESSION_FILE_NAME)
+        val journalFile = File(drawingDirectory, JOURNAL_FILE_NAME)
+        val decodedSession = ArtworkSessionCodec.decode(sessionFile.readBytes())
+        require(
+            decodedSession.drawingId == record.drawingId &&
+                decodedSession.contentVersion == record.contentVersion &&
+                !decodedSession.needsRepair,
+        ) {
+            "Backup session is invalid for ${record.drawingId}"
+        }
+        val decodedJournal = ArtworkJournalCodec.decode(journalFile.readBytes())
+        require(
+            decodedJournal.drawingId == record.drawingId &&
+                decodedJournal.contentVersion == record.contentVersion &&
+                decodedJournal.baseRevision <= decodedSession.session.revision &&
+                !decodedJournal.needsRepair,
+        ) {
+            "Backup journal is invalid for ${record.drawingId}"
+        }
+        val replay = ArtworkJournalCodec.replay(
+            baseSession = decodedSession.session,
+            records = decodedJournal.records,
+        )
+        require(
+            !replay.needsRepair &&
+                replay.appliedRecords.size == decodedJournal.records.size,
+        ) {
+            "Backup journal cannot be replayed for ${record.drawingId}"
+        }
+
+        val checkpointRevision = decodedSession.session.checkpoint.revision
+        val expectedFileNames = mutableSetOf(
+            SESSION_FILE_NAME,
+            JOURNAL_FILE_NAME,
+        )
+        if (checkpointRevision > 0) {
+            val checkpointFile = File(
+                drawingDirectory,
+                "$CHECKPOINT_FILE_PREFIX$checkpointRevision$CHECKPOINT_FILE_SUFFIX",
+            )
+            expectedFileNames += checkpointFile.name
+            require(checkpointFile.isFile) {
+                "Backup checkpoint is missing for ${record.drawingId}"
+            }
+            if (definition != null) {
+                val bitmap = BitmapFactory.decodeFile(checkpointFile.absolutePath)
+                require(bitmap != null) {
+                    "Backup checkpoint cannot be decoded for ${record.drawingId}"
+                }
+                try {
+                    require(checkpointRenderer(definition).isCompatible(bitmap)) {
+                        "Backup checkpoint dimensions are incompatible"
+                    }
+                } finally {
+                    bitmap.recycle()
+                }
+            } else {
+                require(checkpointFile.length() > 0) {
+                    "Backup checkpoint is empty for ${record.drawingId}"
+                }
+            }
+        }
+        require(
+            drawingDirectory.listFiles()
+                .orEmpty()
+                .filter(File::isFile)
+                .mapTo(mutableSetOf(), File::getName) == expectedFileNames,
+        ) {
+            "Backup contains unexpected files for ${record.drawingId}"
+        }
+    }
+
+    private fun installStagedDrawing(
+        drawingId: String,
+        stagedDirectory: File,
+        definition: DrawingDefinition?,
+    ) {
+        requireSafeDrawingId(drawingId)
+        require(stagedDirectory.isDirectory)
+        val targetDirectory = File(progressRoot, drawingId)
+        val rollbackDirectory = File(
+            progressRoot,
+            ".backup-rollback-$drawingId-${UUID.randomUUID()}",
+        )
+        val hadExistingProgress = targetDirectory.exists()
+
+        if (hadExistingProgress) {
+            moveDirectory(targetDirectory, rollbackDirectory)
+        }
+        try {
+            moveDirectory(stagedDirectory, targetDirectory)
+            clearDurableState(drawingId)
+            if (definition != null) {
+                val recovered = loadBlocking(definition)
+                try {
+                    ensurePreview(
+                        definition = definition,
+                        session = recovered.session,
+                        checkpointBitmap = recovered.checkpointBitmap,
+                        expectedGeneration = currentPreviewGeneration(drawingId),
+                    )
+                } finally {
+                    recovered.checkpointBitmap
+                        ?.takeUnless { it.isRecycled }
+                        ?.recycle()
+                }
+            }
+            rollbackDirectory.deleteRecursively()
+        } catch (exception: Exception) {
+            targetDirectory.deleteRecursively()
+            if (hadExistingProgress && rollbackDirectory.exists()) {
+                moveDirectory(rollbackDirectory, targetDirectory)
+            }
+            clearDurableState(drawingId)
+            if (definition != null && targetDirectory.isDirectory) {
+                runCatching {
+                    loadBlocking(definition).checkpointBitmap
+                        ?.takeUnless { it.isRecycled }
+                        ?.recycle()
+                }
+            }
+            throw exception
+        } finally {
+            rollbackDirectory.deleteRecursively()
+        }
+    }
+
+    private fun moveDirectory(source: File, target: File) {
+        try {
+            Files.move(
+                source.toPath(),
+                target.toPath(),
+                StandardCopyOption.ATOMIC_MOVE,
+            )
+        } catch (_: AtomicMoveNotSupportedException) {
+            Files.move(source.toPath(), target.toPath())
+        }
+    }
+
+    private fun clearDurableState(drawingId: String) {
+        latestQueuedRevision.remove(drawingId)
+        latestUpdatedAtEpochMs.remove(drawingId)
+        checkpointRevisions.remove(drawingId)
+        durableRevisions.remove(drawingId)
+        durableSessions.remove(drawingId)
+        journalRecordCounts.remove(drawingId)
+        checkpointRenderers.remove(drawingId)
+        previewGenerations.merge(drawingId, 1L, Long::plus)
+        durableCheckpointBitmaps.remove(drawingId)
+            ?.takeUnless { it.isRecycled }
+            ?.recycle()
+    }
+
+    private fun writeSyncedFile(file: File, bytes: ByteArray) {
+        FileOutputStream(file).use { output ->
+            output.write(bytes)
+            output.fd.sync()
+        }
+    }
+
+    private fun exportDimensions(
+        definition: DrawingDefinition,
+    ): Pair<Int, Int> {
+        val width = definition.viewBox.width
+        val height = definition.viewBox.height
+        require(width > 0f && height > 0f)
+        return if (width >= height) {
+            PNG_EXPORT_LONG_EDGE_PX to
+                (PNG_EXPORT_LONG_EDGE_PX * height / width).roundToInt().coerceAtLeast(1)
+        } else {
+            (PNG_EXPORT_LONG_EDGE_PX * width / height).roundToInt().coerceAtLeast(1) to
+                PNG_EXPORT_LONG_EDGE_PX
+        }
+    }
+
+    private fun Long?.orEmptyTimestamp(): Long = this ?: 0L
 
     private fun loadBlocking(
         definition: DrawingDefinition,
@@ -634,14 +1181,18 @@ class FileProgressRepository private constructor(
         definition: DrawingDefinition,
         session: ArtworkSession,
         checkpointBitmap: Bitmap?,
+        expectedGeneration: Long,
     ) {
+        if (currentPreviewGeneration(definition.id) != expectedGeneration) return
         if (existingPreviewRelativePath(definition.id, session.revision) != null) return
         val previewRelativePath = writePreview(
             definition = definition,
             session = session,
             expectedRevision = session.revision,
             checkpointBitmap = checkpointBitmap,
+            expectedGeneration = expectedGeneration,
         ) ?: return
+        if (currentPreviewGeneration(definition.id) != expectedGeneration) return
         writeSummary(
             definition = definition,
             session = session,
@@ -656,7 +1207,9 @@ class FileProgressRepository private constructor(
         session: ArtworkSession,
         expectedRevision: Long,
         checkpointBitmap: Bitmap?,
+        expectedGeneration: Long,
     ): String? {
+        if (currentPreviewGeneration(definition.id) != expectedGeneration) return null
         val queuedRevision = latestQueuedRevision[definition.id] ?: expectedRevision
         if (queuedRevision != expectedRevision) return null
 
@@ -670,7 +1223,12 @@ class FileProgressRepository private constructor(
             synchronized(checkpointBitmap) {
                 val latestRevision =
                     latestQueuedRevision[definition.id] ?: expectedRevision
-                if (latestRevision != expectedRevision) return null
+                if (
+                    latestRevision != expectedRevision ||
+                    currentPreviewGeneration(definition.id) != expectedGeneration
+                ) {
+                    return null
+                }
                 ArtworkPreviewRenderer.render(
                     definition = definition,
                     session = session,
@@ -698,7 +1256,12 @@ class FileProgressRepository private constructor(
             }
 
             val latestRevision = latestQueuedRevision[definition.id] ?: expectedRevision
-            if (latestRevision != expectedRevision) return null
+            if (
+                latestRevision != expectedRevision ||
+                currentPreviewGeneration(definition.id) != expectedGeneration
+            ) {
+                return null
+            }
             atomicReplace(temporary, target)
             deleteObsoletePreviews(
                 drawingDirectory = drawingDirectory,
@@ -814,6 +1377,9 @@ class FileProgressRepository private constructor(
         return resolved
     }
 
+    private fun currentPreviewGeneration(drawingId: String): Long =
+        previewGenerations[drawingId] ?: 0L
+
     private fun atomicReplace(temporary: File, target: File) {
         try {
             Files.move(
@@ -849,6 +1415,11 @@ class FileProgressRepository private constructor(
         private const val PREVIEW_FILE_PREFIX = "preview-"
         private const val PREVIEW_FILE_SUFFIX = ".webp"
         private const val PREVIEW_QUALITY = 100
+        private const val PREVIEW_DRAIN_TIMEOUT_SECONDS = 30L
+        private const val PNG_EXPORT_LONG_EDGE_PX = 2048
+        private const val PNG_EXPORT_QUALITY = 100
+        private const val BACKUP_DATABASE_FILE_NAME = "database.json"
+        private const val BACKUP_SETTINGS_FILE_NAME = "settings.json"
         private val SAFE_DRAWING_ID = Regex("[A-Za-z0-9][A-Za-z0-9._-]{0,127}")
 
         @Volatile

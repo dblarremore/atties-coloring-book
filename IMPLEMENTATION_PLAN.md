@@ -40,7 +40,7 @@ Use this document as both the technical contract and the source for the implemen
 | M1 - Catalog shell | Categories, thumbnails, navigation, 250-item capacity | M0 project baseline | In progress - navigation, recent sorting, and progress badges complete; scale gate pending |
 | M2 - Core engine | Brush, fill, eraser, palette, width, undo/redo | M0 | Feature-complete locally - renderer golden and device gates pending |
 | M3 - Persistence | Journal, checkpoints, previews, recovery | M2 command model | Implemented locally - journal, bounded checkpoints/tail, Room summaries, previews, recovery, and autosave complete; device evidence deferred |
-| M4 - Effects/parent | Gradients, sparkles, settings, gate, export | M2-M3 | In progress - deterministic linear gradients/sparkles and parent gate/settings implemented; radial gradient and export pending |
+| M4 - Effects/parent | Gradients, sparkles, settings, gate, export | M2-M3 | In progress - linear gradients, sparkles, parent controls, PNG export, and backup/restore implemented; radial gradient pending |
 | M5 - Content pipeline | SVG conversion, validation, 24 usability drawings | M0 definition format; M2 renderer | In progress - JSON contract, validator, and five drawings complete |
 | M6 - Family content | 100 licensed drawings in 10 categories | M5 | Not started |
 | M7 - Release hardening | Signing, backup, migration, full device evidence | M1-M6 | Not started |
@@ -197,6 +197,28 @@ Open gates after this slice:
 - Add parent-gated PNG export and `.acbbackup` backup/restore through the Storage Access Framework.
 - Add the P1 radial-gradient variant and expand the validated drawing catalog.
 - Execute parent-flow, immersive-mode, sound, renderer, lifecycle, and performance scenarios during the deferred emulator/device phase.
+
+### Implementation checkpoint - 26 July 2026 (export, backup, and restore)
+
+The ninth local implementation slice completes the transfer portion of M4:
+
+- Parent-gated 2048-pixel PNG export of the current drawing through Android's Storage Access Framework, using the same deterministic replay renderer as saved previews.
+- `.acbbackup` ZIP creation through the system document picker without storage permissions.
+- Mandatory `manifest.json`, database export JSON, parent-settings JSON, per-drawing session/journal/checkpoint files, app/schema versions, entry sizes, timestamps, and SHA-256 checksums.
+- Bounded import with a 512 MiB archive limit, 1 GiB expanded limit, 128 MiB per-entry limit, 1,024-entry limit, and 500-drawing limit.
+- Rejection of absolute/traversal paths, duplicate or unlisted paths, unsafe drawing IDs, unsupported schemas, mismatched database metadata, invalid checksums, excessive expansion, corrupt sessions/journals, failed journal replay, and incompatible checkpoint dimensions.
+- Full archive extraction and validation in an internal staging directory before any live progress is considered for replacement.
+- Newer-wins merge by drawing ID and saved timestamp, per-drawing atomic directory replacement with rollback, and preservation of unknown drawing IDs for compatibility with other catalog versions.
+- A second restore confirmation naming the selected backup; restored settings are written in one DataStore transaction.
+- Thirty-eight passing JVM tests, including archive round-trip, traversal, checksum, schema, unlisted-entry, settings restore, journal, checkpoint, and command coverage.
+- Thirteen compiled deferred instrumentation tests, including PNG pixel output and repository-to-repository backup/restore with newer-progress preservation.
+- Passing catalog validation, debug and minified release APK assembly, and lint with no errors; no network or broad storage permission was added.
+
+Open gates after this slice:
+
+- Add the P1 radial-gradient variant.
+- Expand the validated drawing catalog and exercise its scale target.
+- Execute document-picker, backup/restore, parent-flow, renderer, lifecycle, and performance scenarios during the deferred emulator/device phase.
 
 ### Work-item template
 
@@ -1185,4 +1207,4 @@ docs/
 | Strict mode | Stay-within-lines behavior that clips a stroke to its pointer-down region. |
 | Stroke checkpoint | Lossless raster of compacted older stroke/erase commands. |
 
-> **Next action:** Build parent-gated PNG export and `.acbbackup` backup/restore through the Storage Access Framework. Defer `connectedDebugAndroidTest`, Fire HD 10 installation, and memory/frame evidence until the dedicated device-validation phase.
+> **Next action:** Add deterministic radial-gradient commands/rendering and expose the style through parent defaults and toddler controls. Defer `connectedDebugAndroidTest`, Fire HD 10 installation, and memory/frame evidence until the dedicated device-validation phase.
