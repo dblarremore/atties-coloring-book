@@ -14,6 +14,7 @@ import android.view.MotionEvent
 import android.view.View
 import androidx.core.graphics.PathParser
 import com.hayesbh.averyscoloringbook.model.ArtworkCommand
+import com.hayesbh.averyscoloringbook.model.ArtworkMutation
 import com.hayesbh.averyscoloringbook.model.ArtworkSession
 import com.hayesbh.averyscoloringbook.model.DrawingDefinition
 import com.hayesbh.averyscoloringbook.model.DrawingPoint
@@ -92,7 +93,7 @@ class DrawingSurfaceView @JvmOverloads constructor(
     var selectedBrushWidth: Float = MEDIUM_BRUSH_WIDTH
     var strictMode: Boolean = true
 
-    var onSessionChanged: (ArtworkSession) -> Unit = {}
+    var onSessionChanged: (ArtworkSession, ArtworkMutation) -> Unit = { _, _ -> }
     var onHistoryAvailabilityChanged: (canUndo: Boolean, canRedo: Boolean) -> Unit =
         { _, _ -> }
 
@@ -128,7 +129,7 @@ class DrawingSurfaceView @JvmOverloads constructor(
         pendingStroke = null
         val session = history.undo() ?: return false
         rebuildDerivedState()
-        sessionDidChange(session)
+        sessionDidChange(session, ArtworkMutation.Undo)
         return true
     }
 
@@ -136,7 +137,7 @@ class DrawingSurfaceView @JvmOverloads constructor(
         pendingStroke = null
         val session = history.redo() ?: return false
         rebuildDerivedState()
-        sessionDidChange(session)
+        sessionDidChange(session, ArtworkMutation.Redo)
         return true
     }
 
@@ -291,13 +292,16 @@ class DrawingSurfaceView @JvmOverloads constructor(
     private fun commit(command: ArtworkCommand) {
         val session = history.commit(command)
         rebuildDerivedState()
-        sessionDidChange(session)
+        sessionDidChange(session, ArtworkMutation.Commit(command))
     }
 
-    private fun sessionDidChange(session: ArtworkSession) {
+    private fun sessionDidChange(
+        session: ArtworkSession,
+        mutation: ArtworkMutation,
+    ) {
         notifyHistoryAvailability()
         invalidate()
-        onSessionChanged(session)
+        onSessionChanged(session, mutation)
     }
 
     private fun notifyHistoryAvailability() {
@@ -524,4 +528,3 @@ class DrawingSurfaceView @JvmOverloads constructor(
         private val PAGE_SURROUND_COLOR = 0xFFFFF8EF.toInt()
     }
 }
-

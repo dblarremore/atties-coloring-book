@@ -2,6 +2,7 @@ package com.hayesbh.averyscoloringbook.model
 
 const val ARTWORK_COMMAND_SCHEMA_VERSION = 1
 const val ARTWORK_SESSION_SCHEMA_VERSION = 1
+const val ARTWORK_MUTATION_SCHEMA_VERSION = 1
 
 data class DrawingPoint(
     val x: Float,
@@ -33,6 +34,16 @@ sealed interface ArtworkCommand {
     data object ClearPage : ArtworkCommand
 }
 
+sealed interface ArtworkMutation {
+    data class Commit(
+        val command: ArtworkCommand,
+    ) : ArtworkMutation
+
+    data object Undo : ArtworkMutation
+
+    data object Redo : ArtworkMutation
+}
+
 data class ArtworkSession(
     val revision: Long = 0,
     val commands: List<ArtworkCommand> = emptyList(),
@@ -48,4 +59,3 @@ data class ArtworkSession(
         val Empty = ArtworkSession()
     }
 }
-

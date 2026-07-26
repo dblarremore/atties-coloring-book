@@ -89,11 +89,13 @@ class ProgressSummaryTest {
             session = ArtworkSession.Empty,
             updatedAtEpochMs = 500,
             previewRelativePath = "progress_test/preview.webp",
+            checkpointRevision = 42,
         )
 
         val restored = summary.toEntity().toSummary()
 
         assertEquals("progress_test/preview.webp", restored.previewRelativePath)
+        assertEquals(42L, restored.checkpointRevision)
         assertEquals(summary, restored)
     }
 

@@ -1,6 +1,7 @@
 package com.hayesbh.averyscoloringbook.engine
 
 import com.hayesbh.averyscoloringbook.model.ArtworkCommand
+import com.hayesbh.averyscoloringbook.model.ArtworkMutation
 import com.hayesbh.averyscoloringbook.model.ArtworkSession
 
 class ArtworkHistory {
@@ -43,10 +44,16 @@ class ArtworkHistory {
         return snapshot()
     }
 
+    fun apply(mutation: ArtworkMutation): ArtworkSession? =
+        when (mutation) {
+            is ArtworkMutation.Commit -> commit(mutation.command)
+            ArtworkMutation.Undo -> undo()
+            ArtworkMutation.Redo -> redo()
+        }
+
     fun snapshot(): ArtworkSession = ArtworkSession(
         revision = revision,
         commands = commands.toList(),
         redoCommands = redoCommands.toList(),
     )
 }
-

@@ -39,7 +39,7 @@ Use this document as both the technical contract and the source for the implemen
 | M0 - Device spike | Rendering, clipping, profiling on KFTUWI | None | In progress - build complete; physical device gate pending |
 | M1 - Catalog shell | Categories, thumbnails, navigation, 250-item capacity | M0 project baseline | In progress - navigation, recent sorting, and progress badges complete; scale gate pending |
 | M2 - Core engine | Brush, fill, eraser, palette, width, undo/redo | M0 | Feature-complete locally - renderer golden and device gates pending |
-| M3 - Persistence | Journal, checkpoints, previews, recovery | M2 command model | In progress - snapshots, Room summaries, previews, recovery, and autosave complete; journal/checkpoint pending |
+| M3 - Persistence | Journal, checkpoints, previews, recovery | M2 command model | In progress - journal, full-session checkpoints, Room summaries, previews, recovery, and autosave complete; bounded raster checkpoint pending |
 | M4 - Effects/parent | Gradients, sparkles, settings, gate, export | M2-M3 | Not started |
 | M5 - Content pipeline | SVG conversion, validation, 24 usability drawings | M0 definition format; M2 renderer | In progress - JSON contract, validator, and five drawings complete |
 | M6 - Family content | 100 licensed drawings in 10 categories | M5 | Not started |
@@ -117,6 +117,25 @@ Open gates after this slice:
 - Implement append-only journal records and bounded checkpoint compaction.
 - Generate migration/recovery tests that cross snapshot, journal, and checkpoint boundaries.
 - Execute renderer and lifecycle tests during the deferred emulator/device phase.
+
+### Implementation checkpoint - 25 July 2026 (append-only progress journal)
+
+The fifth local implementation slice adds:
+
+- Explicit immutable `Commit`, `Undo`, and `Redo` mutations emitted by the same history transitions used by the editor.
+- A binary `ACBJ` journal with drawing/content identity, checkpoint revision, bounded records, monotonic resulting revisions, and per-record CRC32.
+- A single ordered progress writer that appends and `fsync`s every completed mutation before updating Room or reporting the revision saved.
+- Startup replay from the `ACBS` checkpoint, valid-prefix recovery for truncated or corrupt tails, preserved `.damaged` diagnostics, and atomic journal repair.
+- Recovery across the checkpoint-reset crash window by ignoring journal records already represented by the newer atomic checkpoint.
+- Automatic adoption of existing snapshot-only saves and normalization when packaged content versions advance with stable IDs.
+- Full-session checkpoint compaction after 100 journal records or 4 MiB, with the current checkpoint revision published through Room.
+- Nineteen passing JVM tests, including mutation codec/replay, torn-tail recovery, revision-gap rejection, and checkpoint-overlap replay.
+- Seven compiled deferred instrumentation tests, including repository-level torn-tail recovery and 100-action compaction.
+
+Open gates after this slice:
+
+- Replace the interim full-command `ACBS` checkpoint with the bounded raster/current-region checkpoint while retaining only the latest 30 undoable actions.
+- Execute repository, renderer, Room, DataStore, and lifecycle instrumentation during the deferred emulator/device phase.
 
 ### Work-item template
 
@@ -715,6 +734,7 @@ data class DrawingProgressEntity(
 files/
 └── progress/
     └── animals.friendly_lion.001/
+        ├── session.acbs
         ├── journal.acbj
         ├── region_state.json
         ├── stroke_checkpoint.webp
@@ -725,11 +745,11 @@ files/
 
 ### Journal format and durability
 
-- Header: ASCII ACBJ, journal schema, drawingId hash, contentVersion, checkpoint revision.
+- Header: ASCII ACBJ, journal schema, drawingId, contentVersion, checkpoint revision.
 
-- Record: command schema, monotonic sequence, payload length, payload bytes, CRC32.
+- Record: mutation schema, monotonic resulting revision, mutation/command payload, payload length, CRC32.
 
-- Append and flush on a background dispatcher after every completed action; sync at most once per second and always on onStop.
+- Append, flush, and sync on the ordered background writer after every completed action.
 
 - During load, stop at the first incomplete/invalid record, preserve the bad file for diagnostics, and repair from the valid prefix.
 
@@ -1104,4 +1124,4 @@ docs/
 | Strict mode | Stay-within-lines behavior that clips a stroke to its pointer-down region. |
 | Stroke checkpoint | Lossless raster of compacted older stroke/erase commands. |
 
-> **Next action:** Continue local implementation with append-only journal records, bounded undo-tail retention, and checkpoint compaction. Defer `connectedDebugAndroidTest`, Fire HD 10 installation, and memory/frame evidence until the dedicated device-validation phase.
+> **Next action:** Replace the full-command checkpoint with a flattened stroke/current-region checkpoint and a bounded 30-action undo tail. Defer `connectedDebugAndroidTest`, Fire HD 10 installation, and memory/frame evidence until the dedicated device-validation phase.

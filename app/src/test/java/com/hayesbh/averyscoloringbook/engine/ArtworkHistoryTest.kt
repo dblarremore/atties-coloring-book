@@ -1,6 +1,7 @@
 package com.hayesbh.averyscoloringbook.engine
 
 import com.hayesbh.averyscoloringbook.model.ArtworkCommand
+import com.hayesbh.averyscoloringbook.model.ArtworkMutation
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -49,5 +50,20 @@ class ArtworkHistoryTest {
         assertEquals(1L, history.commit(redFill).revision)
         assertEquals(2L, history.undo()?.revision)
         assertEquals(3L, history.redo()?.revision)
+    }
+
+    @Test
+    fun `mutation replay uses the same history transitions as the editor`() {
+        val history = ArtworkHistory()
+
+        assertEquals(
+            listOf(redFill),
+            history.apply(ArtworkMutation.Commit(redFill))?.commands,
+        )
+        assertTrue(requireNotNull(history.apply(ArtworkMutation.Undo)).commands.isEmpty())
+        assertEquals(
+            listOf(redFill),
+            history.apply(ArtworkMutation.Redo)?.commands,
+        )
     }
 }

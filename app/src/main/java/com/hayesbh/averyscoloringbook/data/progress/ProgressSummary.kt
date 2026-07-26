@@ -17,6 +17,7 @@ data class DrawingProgressSummary(
     val touchedRegionCount: Int,
     val totalProgressRegionCount: Int,
     val actionCount: Long,
+    val checkpointRevision: Long,
     val state: DrawingProgressState,
     val needsRepair: Boolean,
     val previewRelativePath: String?,
@@ -35,6 +36,7 @@ fun calculateProgressSummary(
     updatedAtEpochMs: Long,
     needsRepair: Boolean = false,
     previewRelativePath: String? = null,
+    checkpointRevision: Long = 0,
 ): DrawingProgressSummary {
     val defaultColors = definition.regions.associate { it.id to it.defaultColor }
     val currentColors = mutableMapOf<String, Int>()
@@ -88,6 +90,7 @@ fun calculateProgressSummary(
         touchedRegionCount = touchedRegions.size,
         totalProgressRegionCount = totalRegions,
         actionCount = session.commands.size.toLong(),
+        checkpointRevision = checkpointRevision,
         state = state,
         needsRepair = needsRepair,
         previewRelativePath = previewRelativePath,
@@ -104,7 +107,7 @@ fun DrawingProgressSummary.toEntity(
     touchedRegionCount = touchedRegionCount,
     totalProgressRegionCount = totalProgressRegionCount,
     actionCount = actionCount,
-    checkpointRevision = 0,
+    checkpointRevision = checkpointRevision,
     previewRelativePath = previewRelativePath,
     state = state.name,
     needsRepair = needsRepair,
@@ -118,6 +121,7 @@ fun DrawingProgressEntity.toSummary(): DrawingProgressSummary =
         touchedRegionCount = touchedRegionCount,
         totalProgressRegionCount = totalProgressRegionCount,
         actionCount = actionCount,
+        checkpointRevision = checkpointRevision,
         state = runCatching { DrawingProgressState.valueOf(state) }
             .getOrDefault(DrawingProgressState.UNTOUCHED),
         needsRepair = needsRepair,

@@ -157,7 +157,7 @@ object ArtworkSessionCodec {
         }
     }
 
-    private fun encodeCommand(command: ArtworkCommand): ByteArray =
+    internal fun encodeCommand(command: ArtworkCommand): ByteArray =
         ByteArrayOutputStream().use { bytes ->
             DataOutputStream(bytes).use { output ->
                 output.writeInt(command.schemaVersion)
@@ -191,7 +191,7 @@ object ArtworkSessionCodec {
             bytes.toByteArray()
         }
 
-    private fun decodeCommand(payload: ByteArray): ArtworkCommand {
+    internal fun decodeCommand(payload: ByteArray): ArtworkCommand {
         DataInputStream(ByteArrayInputStream(payload)).use { input ->
             val commandSchema = input.readInt()
             require(commandSchema == ARTWORK_COMMAND_SCHEMA_VERSION) {
@@ -262,4 +262,3 @@ object ArtworkSessionCodec {
         val needsRepair: Boolean,
     )
 }
-

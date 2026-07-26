@@ -746,12 +746,13 @@ private fun DrawingWorkspace(
                                     canUndo = undo
                                     canRedo = redo
                                 }
-                                view.onSessionChanged = { session ->
+                                view.onSessionChanged = { session, mutation ->
                                     latestRevision = session.revision
                                     saveIndicator = SaveIndicator.SAVING
                                     progressRepository.saveAsync(
                                         definition = drawing,
                                         session = session,
+                                        mutation = mutation,
                                     ) { result ->
                                         if (result.isFailure) {
                                             saveIndicator = SaveIndicator.ERROR
