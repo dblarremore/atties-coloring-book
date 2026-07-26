@@ -40,7 +40,7 @@ Use this document as both the technical contract and the source for the implemen
 | M1 - Catalog shell | Categories, thumbnails, navigation, 250-item capacity | M0 project baseline | In progress - navigation, recent sorting, and progress badges complete; scale gate pending |
 | M2 - Core engine | Brush, fill, eraser, palette, width, undo/redo | M0 | Feature-complete locally - renderer golden and device gates pending |
 | M3 - Persistence | Journal, checkpoints, previews, recovery | M2 command model | Implemented locally - journal, bounded checkpoints/tail, Room summaries, previews, recovery, and autosave complete; device evidence deferred |
-| M4 - Effects/parent | Gradients, sparkles, settings, gate, export | M2-M3 | In progress - deterministic linear gradients and sparkles implemented; radial gradient, parent gate/settings, and export pending |
+| M4 - Effects/parent | Gradients, sparkles, settings, gate, export | M2-M3 | In progress - deterministic linear gradients/sparkles and parent gate/settings implemented; radial gradient and export pending |
 | M5 - Content pipeline | SVG conversion, validation, 24 usability drawings | M0 definition format; M2 renderer | In progress - JSON contract, validator, and five drawings complete |
 | M6 - Family content | 100 licensed drawings in 10 categories | M5 | Not started |
 | M7 - Release hardening | Signing, backup, migration, full device evidence | M1-M6 | Not started |
@@ -176,6 +176,27 @@ Open gates after this slice:
 - Add the P1 radial-gradient variant and parent-controlled defaults.
 - Add the parent gate, remaining settings, backup/export flow, and their tests.
 - Execute effect pixel, lifecycle, and performance scenarios during the deferred emulator/device phase.
+
+### Implementation checkpoint - 26 July 2026 (parent gate and settings)
+
+The eighth local implementation slice completes the parent-control portion of M4:
+
+- A three-second hold control on the catalog and drawing top bars, followed by a randomized larger-number challenge using distinct values from 10 through 99.
+- An accessibility long-click action that still requires the number challenge, avoiding a gesture-only dead end for assistive input.
+- A parent settings screen for stay-within-lines behavior, gentle drawing sounds, immersive full screen, default tool, and default style.
+- DataStore persistence for all five settings, safe defaults, and fallback when an app update encounters an unknown stored enum value.
+- Immediate system-bar hide/show behavior for immersive mode and drawing-view sound feedback controlled by the saved preference.
+- Default Brush/Fill/Eraser and Solid/Gradient/Sparkles selection whenever a drawing workspace initializes.
+- Removal of the stay-within-lines toggle from toddler-facing controls so settings can only change after the parent gate.
+- Full-page clearing protected by the three-second hold, the number challenge, and a second confirmation that names the affected drawing.
+- Thirty-one passing JVM tests, including parent-challenge invariants and complete settings round-trip coverage.
+- Eleven existing instrumentation tests still compile successfully; execution remains deferred to the device-validation phase.
+
+Open gates after this slice:
+
+- Add parent-gated PNG export and `.acbbackup` backup/restore through the Storage Access Framework.
+- Add the P1 radial-gradient variant and expand the validated drawing catalog.
+- Execute parent-flow, immersive-mode, sound, renderer, lifecycle, and performance scenarios during the deferred emulator/device phase.
 
 ### Work-item template
 
@@ -1164,4 +1185,4 @@ docs/
 | Strict mode | Stay-within-lines behavior that clips a stroke to its pointer-down region. |
 | Stroke checkpoint | Lossless raster of compacted older stroke/erase commands. |
 
-> **Next action:** Build the parent entry gate and settings surface for sound, immersive UI, default tool/style, and destructive actions. Defer `connectedDebugAndroidTest`, Fire HD 10 installation, and memory/frame evidence until the dedicated device-validation phase.
+> **Next action:** Build parent-gated PNG export and `.acbbackup` backup/restore through the Storage Access Framework. Defer `connectedDebugAndroidTest`, Fire HD 10 installation, and memory/frame evidence until the dedicated device-validation phase.

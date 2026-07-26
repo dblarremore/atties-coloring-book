@@ -18,12 +18,15 @@ An offline-first Android coloring app designed for the Amazon Fire HD 10
 - Room-backed `New`, percentage, and completed catalog badges
 - Recently updated in-progress drawings sorted before untouched drawings
 - Saved-artwork WebP previews displayed in catalog cards
-- Persistent stay-within-lines preference using DataStore
+- Parent settings for stay-within-lines, drawing sounds, immersive mode, and
+  default tool/style, persisted with DataStore
+- Three-second Parent hold plus randomized larger-number challenge
+- Parent-gated page clearing with a named second confirmation
 - Line art rendered above color
 - Host-side catalog validation
 
-Radial gradients, parental settings, and the expanded content catalog are
-planned but not implemented yet.
+Radial gradients, backup/export, and the expanded content catalog are planned
+but not implemented yet.
 
 ## Saved progress
 
@@ -58,6 +61,12 @@ the device-validation phase.
 Gradient and sparkle commands store both colors and a 64-bit seed. The
 interactive canvas, checkpoint renderer, saved preview, undo/redo replay, and
 post-restart recovery therefore use the same shader and sparkle placement.
+
+Parent settings are reached by holding the Parent control for three seconds
+and answering which of two two-digit numbers is larger. Clearing a page uses
+the same hold and number check, followed by a confirmation naming the drawing.
+The gate prevents accidental toddler access; it is not intended as
+authentication.
 
 ## Build
 

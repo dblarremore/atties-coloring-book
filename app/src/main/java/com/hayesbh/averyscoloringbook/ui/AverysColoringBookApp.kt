@@ -1,5 +1,8 @@
 package com.hayesbh.averyscoloringbook.ui
 
+import android.app.Activity
+import android.content.Context
+import android.content.ContextWrapper
 import android.view.View
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.Image
@@ -20,7 +23,6 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.grid.GridCells
@@ -39,7 +41,6 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -68,12 +69,17 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.graphics.ColorUtils
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
 import com.hayesbh.averyscoloringbook.data.AssetCatalogRepository
 import com.hayesbh.averyscoloringbook.data.progress.FileProgressRepository
 import com.hayesbh.averyscoloringbook.data.progress.DrawingProgressState
 import com.hayesbh.averyscoloringbook.data.progress.DrawingProgressSummary
 import com.hayesbh.averyscoloringbook.data.progress.RecoveredArtworkSession
 import com.hayesbh.averyscoloringbook.data.settings.AppSettings
+import com.hayesbh.averyscoloringbook.data.settings.DefaultDrawingEffect
+import com.hayesbh.averyscoloringbook.data.settings.DefaultDrawingTool
 import com.hayesbh.averyscoloringbook.data.settings.SettingsRepository
 import com.hayesbh.averyscoloringbook.engine.DrawingSurfaceView
 import com.hayesbh.averyscoloringbook.engine.DrawingEffect
@@ -111,6 +117,11 @@ private enum class SaveIndicator {
     ERROR,
 }
 
+private enum class ParentAction {
+    OPEN_SETTINGS,
+    CLEAR_CURRENT_DRAWING,
+}
+
 private val ActiveProgressStates = setOf(
     DrawingProgressState.IN_PROGRESS,
     DrawingProgressState.COMPLETE,
@@ -134,6 +145,8 @@ fun AverysColoringBookApp() {
     val coroutineScope = rememberCoroutineScope()
     var optimisticStrictMode by remember { mutableStateOf<Boolean?>(null) }
     val effectiveStrictMode = optimisticStrictMode ?: settings.strictMode
+    val effectiveSettings = settings.copy(strictMode = effectiveStrictMode)
+    val activity = remember(context) { context.findActivity() }
     val catalogResult = remember(context.applicationContext) {
         runCatching {
             AssetCatalogRepository(context.applicationContext.assets).load()
@@ -155,37 +168,105 @@ fun AverysColoringBookApp() {
             optimisticStrictMode = null
         }
     }
-
-    var selectedDrawingId by rememberSaveable { mutableStateOf<String?>(null) }
-    val selectedDrawing = selectedDrawingId?.let(catalog.drawingsById::get)
-
-    BackHandler(enabled = selectedDrawing != null) {
-        selectedDrawingId = null
+    LaunchedEffect(activity, settings.immersiveMode) {
+        activity?.applyImmersiveMode(settings.immersiveMode)
     }
 
-    if (selectedDrawing == null) {
+    var selectedDrawingId by rememberSaveable { mutableStateOf<String?>(null) }
+    var showParentSettings by rememberSaveable { mutableStateOf(false) }
+    var pendingParentAction by remember { mutableStateOf<ParentAction?>(null) }
+    var clearAuthorizationDrawingId by remember { mutableStateOf<String?>(null) }
+    val selectedDrawing = selectedDrawingId?.let(catalog.drawingsById::get)
+
+    BackHandler(enabled = showParentSettings || selectedDrawing != null) {
+        if (showParentSettings) {
+            showParentSettings = false
+        } else {
+            selectedDrawingId = null
+        }
+    }
+
+    val updateStrictMode: (Boolean) -> Unit = { enabled ->
+        optimisticStrictMode = enabled
+        coroutineScope.launch {
+            runCatching {
+                settingsRepository.setStrictMode(enabled)
+            }.onFailure {
+                optimisticStrictMode = null
+            }
+        }
+    }
+
+    if (showParentSettings) {
+        ParentSettingsScreen(
+            settings = effectiveSettings,
+            onStrictModeChanged = updateStrictMode,
+            onSoundEnabledChanged = { enabled ->
+                coroutineScope.launch {
+                    settingsRepository.setSoundEnabled(enabled)
+                }
+            },
+            onImmersiveModeChanged = { enabled ->
+                coroutineScope.launch {
+                    settingsRepository.setImmersiveMode(enabled)
+                }
+            },
+            onDefaultToolChanged = { tool ->
+                coroutineScope.launch {
+                    settingsRepository.setDefaultTool(tool)
+                }
+            },
+            onDefaultEffectChanged = { effect ->
+                coroutineScope.launch {
+                    settingsRepository.setDefaultEffect(effect)
+                }
+            },
+            onBack = { showParentSettings = false },
+        )
+    } else if (selectedDrawing == null) {
         CatalogScreen(
             catalog = catalog,
             summaries = summaries,
             progressRepository = progressRepository,
             onDrawingSelected = { selectedDrawingId = it.id },
+            onParentRequested = {
+                pendingParentAction = ParentAction.OPEN_SETTINGS
+            },
         )
     } else {
         DrawingScreen(
             drawing = selectedDrawing,
             progressRepository = progressRepository,
-            strictMode = effectiveStrictMode,
-            onStrictModeChanged = { enabled ->
-                optimisticStrictMode = enabled
-                coroutineScope.launch {
-                    runCatching {
-                        settingsRepository.setStrictMode(enabled)
-                    }.onFailure {
-                        optimisticStrictMode = null
-                    }
+            settings = effectiveSettings,
+            clearAuthorized = clearAuthorizationDrawingId == selectedDrawing.id,
+            onClearAuthorizationConsumed = {
+                if (clearAuthorizationDrawingId == selectedDrawing.id) {
+                    clearAuthorizationDrawingId = null
                 }
             },
+            onParentRequested = {
+                pendingParentAction = ParentAction.OPEN_SETTINGS
+            },
+            onClearRequested = {
+                pendingParentAction = ParentAction.CLEAR_CURRENT_DRAWING
+            },
             onBack = { selectedDrawingId = null },
+        )
+    }
+
+    if (pendingParentAction != null) {
+        ParentChallengeDialog(
+            onDismiss = { pendingParentAction = null },
+            onPassed = {
+                when (pendingParentAction) {
+                    ParentAction.OPEN_SETTINGS -> showParentSettings = true
+                    ParentAction.CLEAR_CURRENT_DRAWING -> {
+                        clearAuthorizationDrawingId = selectedDrawingId
+                    }
+                    null -> Unit
+                }
+                pendingParentAction = null
+            },
         )
     }
 }
@@ -214,6 +295,7 @@ private fun CatalogScreen(
     summaries: Map<String, DrawingProgressSummary>,
     progressRepository: FileProgressRepository,
     onDrawingSelected: (DrawingCatalogEntry) -> Unit,
+    onParentRequested: () -> Unit,
 ) {
     val categories = remember(catalog.entries) {
         listOf("All") + catalog.entries.map(DrawingCatalogEntry::category).distinct()
@@ -249,23 +331,27 @@ private fun CatalogScreen(
         color = MaterialTheme.colorScheme.background,
     ) {
         Column {
-            Column(
+            Row(
                 modifier = Modifier
                     .fillMaxWidth()
                     .background(MaterialTheme.colorScheme.primary)
                     .padding(horizontal = 28.dp, vertical = 20.dp),
+                verticalAlignment = Alignment.CenterVertically,
             ) {
-                Text(
-                    text = "Avery's Coloring Book",
-                    color = MaterialTheme.colorScheme.onPrimary,
-                    fontSize = 32.sp,
-                    fontWeight = FontWeight.Bold,
-                )
-                Text(
-                    text = "Pick a picture to color",
-                    color = MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.85f),
-                    fontSize = 18.sp,
-                )
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "Avery's Coloring Book",
+                        color = MaterialTheme.colorScheme.onPrimary,
+                        fontSize = 32.sp,
+                        fontWeight = FontWeight.Bold,
+                    )
+                    Text(
+                        text = "Pick a picture to color",
+                        color = MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.85f),
+                        fontSize = 18.sp,
+                    )
+                }
+                ParentHoldButton(onHoldComplete = onParentRequested)
             }
 
             LazyRow(
@@ -476,8 +562,11 @@ private fun DrawingPreview(
 private fun DrawingScreen(
     drawing: DrawingDefinition,
     progressRepository: FileProgressRepository,
-    strictMode: Boolean,
-    onStrictModeChanged: (Boolean) -> Unit,
+    settings: AppSettings,
+    clearAuthorized: Boolean,
+    onClearAuthorizationConsumed: () -> Unit,
+    onParentRequested: () -> Unit,
+    onClearRequested: () -> Unit,
     onBack: () -> Unit,
 ) {
     var recoveredSession by remember(drawing.id) {
@@ -522,8 +611,11 @@ private fun DrawingScreen(
         initialCheckpointBitmap = recovered.checkpointBitmap,
         wasRepaired = recovered.wasRepaired,
         progressRepository = progressRepository,
-        strictMode = strictMode,
-        onStrictModeChanged = onStrictModeChanged,
+        settings = settings,
+        clearAuthorized = clearAuthorized,
+        onClearAuthorizationConsumed = onClearAuthorizationConsumed,
+        onParentRequested = onParentRequested,
+        onClearRequested = onClearRequested,
         onBack = onBack,
     )
 }
@@ -606,17 +698,22 @@ private fun DrawingWorkspace(
     initialCheckpointBitmap: android.graphics.Bitmap?,
     wasRepaired: Boolean,
     progressRepository: FileProgressRepository,
-    strictMode: Boolean,
-    onStrictModeChanged: (Boolean) -> Unit,
+    settings: AppSettings,
+    clearAuthorized: Boolean,
+    onClearAuthorizationConsumed: () -> Unit,
+    onParentRequested: () -> Unit,
+    onClearRequested: () -> Unit,
     onBack: () -> Unit,
 ) {
-    var selectedTool by rememberSaveable(drawing.id) { mutableStateOf(DrawingTool.BRUSH) }
+    var selectedTool by rememberSaveable(drawing.id, settings.defaultTool) {
+        mutableStateOf(settings.defaultTool.toDrawingTool())
+    }
     var selectedColor by rememberSaveable(drawing.id) { mutableIntStateOf(Palette.first().value) }
     var selectedWidth by rememberSaveable(drawing.id) {
         mutableFloatStateOf(DrawingSurfaceView.MEDIUM_BRUSH_WIDTH)
     }
-    var selectedEffect by rememberSaveable(drawing.id) {
-        mutableStateOf(DrawingEffect.SOLID)
+    var selectedEffect by rememberSaveable(drawing.id, settings.defaultEffect) {
+        mutableStateOf(settings.defaultEffect.toDrawingEffect())
     }
     var showClearConfirmation by remember { mutableStateOf(false) }
     var canUndo by remember(drawing.id) { mutableStateOf(initialSession.canUndo) }
@@ -638,12 +735,18 @@ private fun DrawingWorkspace(
                     ?.recycle()
         }
     }
+    LaunchedEffect(clearAuthorized) {
+        if (clearAuthorized) {
+            showClearConfirmation = true
+            onClearAuthorizationConsumed()
+        }
+    }
 
     if (showClearConfirmation) {
         AlertDialog(
             onDismissRequest = { showClearConfirmation = false },
-            title = { Text("Start this picture over?") },
-            text = { Text("All color on this picture will be cleared.") },
+            title = { Text("Start ${drawing.title} over?") },
+            text = { Text("All color on ${drawing.title} will be cleared.") },
             confirmButton = {
                 Button(
                     onClick = {
@@ -707,6 +810,8 @@ private fun DrawingWorkspace(
                         fontSize = 16.sp,
                     )
                     Spacer(Modifier.width(12.dp))
+                    ParentHoldButton(onHoldComplete = onParentRequested)
+                    Spacer(Modifier.width(8.dp))
                     Button(
                         onClick = { surfaceHolder[0]?.undo() },
                         enabled = canUndo,
@@ -743,9 +848,7 @@ private fun DrawingWorkspace(
                     onWidthSelected = { selectedWidth = it },
                     selectedEffect = selectedEffect,
                     onEffectSelected = { selectedEffect = it },
-                    strictMode = strictMode,
-                    onStrictModeChanged = onStrictModeChanged,
-                    onClear = { showClearConfirmation = true },
+                    onClearHoldComplete = onClearRequested,
                 )
 
                 Surface(
@@ -792,7 +895,8 @@ private fun DrawingWorkspace(
                             view.selectedColor = selectedColor
                             view.selectedBrushWidth = selectedWidth
                             view.selectedEffect = selectedEffect
-                            view.strictMode = strictMode
+                            view.strictMode = settings.strictMode
+                            view.isSoundEffectsEnabled = settings.soundEnabled
                         },
                         modifier = Modifier.fillMaxSize(),
                     )
@@ -812,9 +916,7 @@ private fun ToolPanel(
     onWidthSelected: (Float) -> Unit,
     selectedEffect: DrawingEffect,
     onEffectSelected: (DrawingEffect) -> Unit,
-    strictMode: Boolean,
-    onStrictModeChanged: (Boolean) -> Unit,
-    onClear: () -> Unit,
+    onClearHoldComplete: () -> Unit,
 ) {
     Column(
         modifier = Modifier
@@ -895,34 +997,13 @@ private fun ToolPanel(
             onWidthSelected = onWidthSelected,
         )
 
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .heightIn(min = 72.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween,
-        ) {
-            Column(modifier = Modifier.widthIn(max = 140.dp)) {
-                Text("Stay in lines", fontWeight = FontWeight.Bold, fontSize = 17.sp)
-                Text(
-                    "New strokes and erasing",
-                    style = MaterialTheme.typography.bodySmall,
-                )
-            }
-            Switch(
-                checked = strictMode,
-                onCheckedChange = onStrictModeChanged,
-            )
-        }
-
-        OutlinedButton(
-            onClick = onClear,
+        ParentHoldButton(
+            label = "to clear",
+            onHoldComplete = onClearHoldComplete,
             modifier = Modifier
                 .fillMaxWidth()
                 .heightIn(min = 64.dp),
-        ) {
-            Text("Clear", fontSize = 18.sp)
-        }
+        )
     }
 }
 
@@ -1029,4 +1110,33 @@ private fun BrushWidthButton(
             Text(label, fontSize = 17.sp)
         }
     }
+}
+
+private tailrec fun Context.findActivity(): Activity? = when (this) {
+    is Activity -> this
+    is ContextWrapper -> baseContext.findActivity()
+    else -> null
+}
+
+private fun Activity.applyImmersiveMode(enabled: Boolean) {
+    val controller = WindowCompat.getInsetsController(window, window.decorView)
+    controller.systemBarsBehavior =
+        WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+    if (enabled) {
+        controller.hide(WindowInsetsCompat.Type.systemBars())
+    } else {
+        controller.show(WindowInsetsCompat.Type.systemBars())
+    }
+}
+
+private fun DefaultDrawingTool.toDrawingTool(): DrawingTool = when (this) {
+    DefaultDrawingTool.BRUSH -> DrawingTool.BRUSH
+    DefaultDrawingTool.FILL -> DrawingTool.FILL
+    DefaultDrawingTool.ERASER -> DrawingTool.ERASER
+}
+
+private fun DefaultDrawingEffect.toDrawingEffect(): DrawingEffect = when (this) {
+    DefaultDrawingEffect.SOLID -> DrawingEffect.SOLID
+    DefaultDrawingEffect.LINEAR_GRADIENT -> DrawingEffect.LINEAR_GRADIENT
+    DefaultDrawingEffect.SPARKLE -> DrawingEffect.SPARKLE
 }
