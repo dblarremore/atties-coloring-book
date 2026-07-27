@@ -308,7 +308,10 @@ class FileProgressRepositoryTest {
         val latch = CountDownLatch(1)
         var result: Result<BackupExportResult>? = null
         repository.exportBackupAsync(
-            definitions = definitions,
+            knownDrawingIds = definitions.keys,
+            loadDefinition = { drawingId ->
+                requireNotNull(definitions[drawingId])
+            },
             settings = settings,
             appVersion = "test",
             openOutput = { output },
@@ -328,7 +331,10 @@ class FileProgressRepositoryTest {
         val latch = CountDownLatch(1)
         var result: Result<BackupImportResult>? = null
         repository.importBackupAsync(
-            definitions = definitions,
+            knownDrawingIds = definitions.keys,
+            loadDefinition = { drawingId ->
+                requireNotNull(definitions[drawingId])
+            },
             openInput = { ByteArrayInputStream(bytes) },
         ) {
             result = it

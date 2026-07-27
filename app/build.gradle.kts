@@ -97,6 +97,22 @@ val validateCatalog by tasks.registering(Exec::class) {
     )
 }
 
+val testCatalogValidator by tasks.registering(Exec::class) {
+    group = "verification"
+    description = "Exercises catalog validation with 250 synthetic drawings."
+    environment("PYTHONDONTWRITEBYTECODE", "1")
+    commandLine(
+        "python3",
+        rootProject.file(
+            "tools/content-validator/test_validate_catalog.py",
+        ).absolutePath,
+    )
+}
+
 tasks.named("preBuild").configure {
     dependsOn(validateCatalog)
+}
+
+tasks.named("check").configure {
+    dependsOn(testCatalogValidator)
 }

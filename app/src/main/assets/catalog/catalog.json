@@ -8,10 +8,46 @@
       "asset": "drawings/happy_fish.json"
     },
     {
+      "id": "gentle_turtle",
+      "title": "Gentle Turtle",
+      "category": "Ocean",
+      "asset": "drawings/gentle_turtle.json"
+    },
+    {
+      "id": "happy_octopus",
+      "title": "Happy Octopus",
+      "category": "Ocean",
+      "asset": "drawings/happy_octopus.json"
+    },
+    {
+      "id": "little_whale",
+      "title": "Little Whale",
+      "category": "Ocean",
+      "asset": "drawings/little_whale.json"
+    },
+    {
       "id": "friendly_lion",
       "title": "Friendly Lion",
       "category": "Animals",
       "asset": "drawings/friendly_lion.json"
+    },
+    {
+      "id": "cozy_cat",
+      "title": "Cozy Cat",
+      "category": "Animals",
+      "asset": "drawings/cozy_cat.json"
+    },
+    {
+      "id": "bouncy_bunny",
+      "title": "Bouncy Bunny",
+      "category": "Animals",
+      "asset": "drawings/bouncy_bunny.json"
+    },
+    {
+      "id": "happy_butterfly",
+      "title": "Happy Butterfly",
+      "category": "Animals",
+      "asset": "drawings/happy_butterfly.json"
     },
     {
       "id": "moon_rocket",
@@ -20,17 +56,94 @@
       "asset": "drawings/moon_rocket.json"
     },
     {
+      "id": "ringed_planet",
+      "title": "Ringed Planet",
+      "category": "Space",
+      "asset": "drawings/ringed_planet.json"
+    },
+    {
+      "id": "friendly_alien",
+      "title": "Friendly Alien",
+      "category": "Space",
+      "asset": "drawings/friendly_alien.json"
+    },
+    {
+      "id": "shooting_star",
+      "title": "Shooting Star",
+      "category": "Space",
+      "asset": "drawings/shooting_star.json"
+    },
+    {
       "id": "little_dinosaur",
       "title": "Little Dinosaur",
       "category": "Dinosaurs",
       "asset": "drawings/little_dinosaur.json"
     },
     {
+      "id": "long_neck_dinosaur",
+      "title": "Long-Neck Dinosaur",
+      "category": "Dinosaurs",
+      "asset": "drawings/long_neck_dinosaur.json"
+    },
+    {
+      "id": "tiny_triceratops",
+      "title": "Tiny Triceratops",
+      "category": "Dinosaurs",
+      "asset": "drawings/tiny_triceratops.json"
+    },
+    {
+      "id": "dinosaur_egg",
+      "title": "Dinosaur Egg",
+      "category": "Dinosaurs",
+      "asset": "drawings/dinosaur_egg.json"
+    },
+    {
       "id": "sunny_flower",
       "title": "Sunny Flower",
       "category": "Nature",
       "asset": "drawings/sunny_flower.json"
+    },
+    {
+      "id": "rainbow_cloud",
+      "title": "Rainbow and Cloud",
+      "category": "Nature",
+      "asset": "drawings/rainbow_cloud.json"
+    },
+    {
+      "id": "happy_tree",
+      "title": "Happy Tree",
+      "category": "Nature",
+      "asset": "drawings/happy_tree.json"
+    },
+    {
+      "id": "little_mushroom",
+      "title": "Little Mushroom",
+      "category": "Nature",
+      "asset": "drawings/little_mushroom.json"
+    },
+    {
+      "id": "busy_tractor",
+      "title": "Busy Tractor",
+      "category": "Things That Go",
+      "asset": "drawings/busy_tractor.json"
+    },
+    {
+      "id": "sunny_sailboat",
+      "title": "Sunny Sailboat",
+      "category": "Things That Go",
+      "asset": "drawings/sunny_sailboat.json"
+    },
+    {
+      "id": "little_train",
+      "title": "Little Train",
+      "category": "Things That Go",
+      "asset": "drawings/little_train.json"
+    },
+    {
+      "id": "friendly_airplane",
+      "title": "Friendly Airplane",
+      "category": "Things That Go",
+      "asset": "drawings/friendly_airplane.json"
     }
   ]
 }
-

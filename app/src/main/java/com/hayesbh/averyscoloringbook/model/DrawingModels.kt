@@ -2,8 +2,18 @@ package com.hayesbh.averyscoloringbook.model
 
 data class DrawingCatalog(
     val entries: List<DrawingCatalogEntry>,
-    val drawingsById: Map<String, DrawingDefinition>,
-)
+) {
+    private val entriesById = entries.associateBy(DrawingCatalogEntry::id)
+
+    init {
+        require(entriesById.size == entries.size) {
+            "Drawing catalog contains duplicate ids"
+        }
+    }
+
+    fun entry(drawingId: String): DrawingCatalogEntry? =
+        entriesById[drawingId]
+}
 
 data class DrawingCatalogEntry(
     val id: String,

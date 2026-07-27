@@ -94,7 +94,9 @@ import com.hayesbh.averyscoloringbook.model.DrawingCatalog
 import com.hayesbh.averyscoloringbook.model.DrawingCatalogEntry
 import com.hayesbh.averyscoloringbook.model.DrawingDefinition
 import java.time.LocalDate
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 private data class PaletteColor(
     val name: String,
@@ -158,9 +160,12 @@ fun AverysColoringBookApp() {
     val effectiveStrictMode = optimisticStrictMode ?: settings.strictMode
     val effectiveSettings = settings.copy(strictMode = effectiveStrictMode)
     val activity = remember(context) { context.findActivity() }
-    val catalogResult = remember(context.applicationContext) {
+    val catalogRepository = remember(applicationContext) {
+        AssetCatalogRepository(applicationContext.assets)
+    }
+    val catalogResult = remember(catalogRepository) {
         runCatching {
-            AssetCatalogRepository(context.applicationContext.assets).load()
+            catalogRepository.load()
         }
     }
     val catalog = catalogResult.getOrNull()
@@ -170,8 +175,14 @@ fun AverysColoringBookApp() {
         return
     }
 
-    DisposableEffect(catalog, progressRepository) {
-        progressRepository.reconcileCatalogAsync(catalog.drawingsById.values)
+    val catalogDrawingIds = remember(catalog.entries) {
+        catalog.entries.mapTo(linkedSetOf(), DrawingCatalogEntry::id)
+    }
+    DisposableEffect(catalogDrawingIds, catalogRepository, progressRepository) {
+        progressRepository.reconcileCatalogAsync(
+            drawingIds = catalogDrawingIds,
+            loadDefinition = catalogRepository::loadDrawing,
+        )
         onDispose {}
     }
     LaunchedEffect(settings.strictMode) {
@@ -191,7 +202,30 @@ fun AverysColoringBookApp() {
     var transferNotice by remember { mutableStateOf<TransferNotice?>(null) }
     var pendingRestoreUri by remember { mutableStateOf<Uri?>(null) }
     var pendingRestoreName by remember { mutableStateOf<String?>(null) }
-    val selectedDrawing = selectedDrawingId?.let(catalog.drawingsById::get)
+    var drawingLoadAttempt by remember { mutableIntStateOf(0) }
+    var selectedDrawingResult by remember {
+        mutableStateOf<Result<DrawingDefinition>?>(null)
+    }
+    val selectedEntry = selectedDrawingId?.let(catalog::entry)
+    LaunchedEffect(
+        selectedDrawingId,
+        drawingLoadAttempt,
+        catalogRepository,
+    ) {
+        val drawingId = selectedDrawingId
+        selectedDrawingResult = if (drawingId == null) {
+            null
+        } else {
+            catalogRepository.cachedDrawing(drawingId)
+                ?.let { Result.success(it) }
+                ?: withContext(Dispatchers.IO) {
+                    runCatching { catalogRepository.loadDrawing(drawingId) }
+                }
+        }
+    }
+    val selectedDrawing = selectedDrawingResult
+        ?.getOrNull()
+        ?.takeIf { it.id == selectedDrawingId }
 
     val pngExportLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.CreateDocument("image/png"),
@@ -236,7 +270,8 @@ fun AverysColoringBookApp() {
             transferInProgress = true
             transferNotice = null
             progressRepository.exportBackupAsync(
-                definitions = catalog.drawingsById,
+                knownDrawingIds = catalogDrawingIds,
+                loadDefinition = catalogRepository::loadDrawing,
                 settings = effectiveSettings,
                 appVersion = context.applicationVersionName(),
                 openOutput = {
@@ -276,7 +311,7 @@ fun AverysColoringBookApp() {
         }
     }
 
-    BackHandler(enabled = showParentSettings || selectedDrawing != null) {
+    BackHandler(enabled = showParentSettings || selectedDrawingId != null) {
         if (showParentSettings) {
             showParentSettings = false
         } else {
@@ -319,7 +354,7 @@ fun AverysColoringBookApp() {
                     settingsRepository.setDefaultEffect(effect)
                 }
             },
-            currentDrawingTitle = selectedDrawing?.title,
+            currentDrawingTitle = selectedEntry?.title,
             transferInProgress = transferInProgress,
             transferMessage = transferNotice?.message,
             transferMessageIsError = transferNotice?.isError == true,
@@ -346,9 +381,10 @@ fun AverysColoringBookApp() {
             },
             onBack = { showParentSettings = false },
         )
-    } else if (selectedDrawing == null) {
+    } else if (selectedDrawingId == null) {
         CatalogScreen(
             catalog = catalog,
+            catalogRepository = catalogRepository,
             summaries = summaries,
             progressRepository = progressRepository,
             onDrawingSelected = { selectedDrawingId = it.id },
@@ -356,7 +392,7 @@ fun AverysColoringBookApp() {
                 pendingParentAction = ParentAction.OPEN_SETTINGS
             },
         )
-    } else {
+    } else if (selectedDrawing != null) {
         DrawingScreen(
             drawing = selectedDrawing,
             progressRepository = progressRepository,
@@ -373,6 +409,13 @@ fun AverysColoringBookApp() {
             onClearRequested = {
                 pendingParentAction = ParentAction.CLEAR_CURRENT_DRAWING
             },
+            onBack = { selectedDrawingId = null },
+        )
+    } else {
+        DrawingLoadScreen(
+            title = selectedEntry?.title ?: "Drawing",
+            error = selectedDrawingResult?.exceptionOrNull(),
+            onRetry = { drawingLoadAttempt += 1 },
             onBack = { selectedDrawingId = null },
         )
     }
@@ -416,7 +459,8 @@ fun AverysColoringBookApp() {
                         transferInProgress = true
                         transferNotice = null
                         progressRepository.importBackupAsync(
-                            definitions = catalog.drawingsById,
+                            knownDrawingIds = catalogDrawingIds,
+                            loadDefinition = catalogRepository::loadDrawing,
                             openInput = {
                                 checkNotNull(
                                     context.contentResolver.openInputStream(
@@ -526,6 +570,7 @@ private fun CatalogLoadError(error: Throwable?) {
 @Composable
 private fun CatalogScreen(
     catalog: DrawingCatalog,
+    catalogRepository: AssetCatalogRepository,
     summaries: Map<String, DrawingProgressSummary>,
     progressRepository: FileProgressRepository,
     onDrawingSelected: (DrawingCatalogEntry) -> Unit,
@@ -610,10 +655,9 @@ private fun CatalogScreen(
                 verticalArrangement = Arrangement.spacedBy(18.dp),
             ) {
                 items(visibleEntries, key = DrawingCatalogEntry::id) { entry ->
-                    val drawing = requireNotNull(catalog.drawingsById[entry.id])
                     DrawingCatalogCard(
                         entry = entry,
-                        drawing = drawing,
+                        catalogRepository = catalogRepository,
                         summary = summaries[entry.id],
                         progressRepository = progressRepository,
                         onClick = { onDrawingSelected(entry) },
@@ -650,11 +694,25 @@ private fun CategoryButton(
 @Composable
 private fun DrawingCatalogCard(
     entry: DrawingCatalogEntry,
-    drawing: DrawingDefinition,
+    catalogRepository: AssetCatalogRepository,
     summary: DrawingProgressSummary?,
     progressRepository: FileProgressRepository,
     onClick: () -> Unit,
 ) {
+    var drawingResult by remember(entry.id, catalogRepository) {
+        mutableStateOf(
+            catalogRepository.cachedDrawing(entry.id)
+                ?.let { Result.success(it) },
+        )
+    }
+    LaunchedEffect(entry.id, catalogRepository) {
+        if (drawingResult == null) {
+            drawingResult = withContext(Dispatchers.IO) {
+                runCatching { catalogRepository.loadDrawing(entry.id) }
+            }
+        }
+    }
+
     Card(
         onClick = onClick,
         modifier = Modifier
@@ -663,15 +721,35 @@ private fun DrawingCatalogCard(
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
         elevation = CardDefaults.cardElevation(defaultElevation = 4.dp),
     ) {
-        SavedDrawingPreview(
-            drawing = drawing,
-            summary = summary,
-            progressRepository = progressRepository,
-            modifier = Modifier
-                .fillMaxWidth()
-                .weight(1f)
-                .padding(12.dp),
-        )
+        val drawing = drawingResult?.getOrNull()
+        if (drawing != null) {
+            SavedDrawingPreview(
+                drawing = drawing,
+                summary = summary,
+                progressRepository = progressRepository,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f)
+                    .padding(12.dp),
+            )
+        } else {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f)
+                    .padding(12.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                if (drawingResult == null) {
+                    CircularProgressIndicator(modifier = Modifier.size(36.dp))
+                } else {
+                    Text(
+                        text = "Preview unavailable",
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+        }
         Row(
             modifier = Modifier
                 .fillMaxWidth()

@@ -12,7 +12,37 @@ import org.json.JSONObject
 class AssetCatalogRepository(
     private val assets: AssetManager,
 ) {
+    @Volatile
+    private var loadedCatalog: DrawingCatalog? = null
+    private val definitionCache =
+        BoundedLruCache<String, DrawingDefinition>(DEFINITION_CACHE_SIZE)
+
     fun load(): DrawingCatalog {
+        loadedCatalog?.let { return it }
+        return synchronized(this) {
+            loadedCatalog ?: loadCatalogIndex().also { loadedCatalog = it }
+        }
+    }
+
+    fun loadDrawing(drawingId: String): DrawingDefinition {
+        definitionCache[drawingId]?.let { return it }
+        val entry = load().entry(drawingId)
+            ?: error("Drawing $drawingId is not in the catalog")
+        val drawing = parseDrawing(entry)
+        require(drawing.id == drawingId) {
+            "Drawing definition id ${drawing.id} does not match $drawingId"
+        }
+        definitionCache.put(drawingId, drawing)
+        return drawing
+    }
+
+    fun cachedDrawing(drawingId: String): DrawingDefinition? =
+        definitionCache[drawingId]
+
+    internal fun cachedDefinitionCount(): Int =
+        definitionCache.size()
+
+    private fun loadCatalogIndex(): DrawingCatalog {
         val catalogJson = readJson(CATALOG_PATH)
         val entryArray = catalogJson.getJSONArray("drawings")
 
@@ -29,14 +59,10 @@ class AssetCatalogRepository(
                 )
             }
         }
-
-        val drawings = entries.associate { entry ->
-            entry.id to loadDrawing(entry)
-        }
-        return DrawingCatalog(entries = entries, drawingsById = drawings)
+        return DrawingCatalog(entries = entries)
     }
 
-    private fun loadDrawing(entry: DrawingCatalogEntry): DrawingDefinition {
+    private fun parseDrawing(entry: DrawingCatalogEntry): DrawingDefinition {
         val json = readJson(entry.assetPath)
         val viewBoxJson = json.getJSONObject("viewBox")
         val regionArray = json.getJSONArray("regions")
@@ -83,5 +109,6 @@ class AssetCatalogRepository(
 
     private companion object {
         const val CATALOG_PATH = "catalog/catalog.json"
+        const val DEFINITION_CACHE_SIZE = 8
     }
 }

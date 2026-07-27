@@ -87,18 +87,23 @@ class FileProgressRepository private constructor(
             }
         }
 
-    fun reconcileCatalogAsync(definitions: Collection<DrawingDefinition>) {
+    fun reconcileCatalogAsync(
+        drawingIds: Collection<String>,
+        loadDefinition: (String) -> DrawingDefinition,
+    ) {
         worker.execute {
-            for (definition in definitions) {
+            for (drawingId in drawingIds) {
                 runCatching {
-                    requireSafeDrawingId(definition.id)
+                    requireSafeDrawingId(drawingId)
                     if (
-                        sessionFile(definition.id).exists() ||
-                        journalFile(definition.id).exists()
+                        sessionFile(drawingId).exists() ||
+                        journalFile(drawingId).exists()
                     ) {
+                        val definition = loadDefinition(drawingId)
+                        require(definition.id == drawingId)
                         val recovered = loadBlocking(definition)
                         val previewGeneration =
-                            currentPreviewGeneration(definition.id)
+                            currentPreviewGeneration(drawingId)
                         previewWriter.execute {
                             try {
                                 runCatching {
@@ -250,7 +255,8 @@ class FileProgressRepository private constructor(
     }
 
     fun exportBackupAsync(
-        definitions: Map<String, DrawingDefinition>,
+        knownDrawingIds: Set<String>,
+        loadDefinition: (String) -> DrawingDefinition,
         settings: AppSettings,
         appVersion: String,
         openOutput: () -> OutputStream,
@@ -259,7 +265,8 @@ class FileProgressRepository private constructor(
         worker.execute {
             val result = runCatching {
                 exportBackupBlocking(
-                    definitions = definitions,
+                    knownDrawingIds = knownDrawingIds,
+                    loadDefinition = loadDefinition,
                     settings = settings,
                     appVersion = appVersion,
                     openOutput = openOutput,
@@ -270,14 +277,16 @@ class FileProgressRepository private constructor(
     }
 
     fun importBackupAsync(
-        definitions: Map<String, DrawingDefinition>,
+        knownDrawingIds: Set<String>,
+        loadDefinition: (String) -> DrawingDefinition,
         openInput: () -> InputStream,
         callback: (Result<BackupImportResult>) -> Unit,
     ) {
         worker.execute {
             val result = runCatching {
                 importBackupBlocking(
-                    definitions = definitions,
+                    knownDrawingIds = knownDrawingIds,
+                    loadDefinition = loadDefinition,
                     openInput = openInput,
                 )
             }
@@ -286,7 +295,8 @@ class FileProgressRepository private constructor(
     }
 
     private fun exportBackupBlocking(
-        definitions: Map<String, DrawingDefinition>,
+        knownDrawingIds: Set<String>,
+        loadDefinition: (String) -> DrawingDefinition,
         settings: AppSettings,
         appVersion: String,
         openOutput: () -> OutputStream,
@@ -295,11 +305,13 @@ class FileProgressRepository private constructor(
             "Cannot create progress directory"
         }
 
-        for (definition in definitions.values) {
+        for (drawingId in knownDrawingIds) {
             if (
-                sessionFile(definition.id).exists() ||
-                journalFile(definition.id).exists()
+                sessionFile(drawingId).exists() ||
+                journalFile(drawingId).exists()
             ) {
+                val definition = loadDefinition(drawingId)
+                require(definition.id == drawingId)
                 loadBlocking(definition).checkpointBitmap
                     ?.takeUnless { it.isRecycled }
                     ?.recycle()
@@ -432,7 +444,8 @@ class FileProgressRepository private constructor(
     }
 
     private fun importBackupBlocking(
-        definitions: Map<String, DrawingDefinition>,
+        knownDrawingIds: Set<String>,
+        loadDefinition: (String) -> DrawingDefinition,
         openInput: () -> InputStream,
     ): BackupImportResult {
         previewWriter.submit {}.get(
@@ -477,11 +490,21 @@ class FileProgressRepository private constructor(
                 "Backup database export does not match the manifest"
             }
 
+            val loadedDefinitions = mutableMapOf<String, DrawingDefinition>()
+            fun definitionFor(drawingId: String): DrawingDefinition? {
+                if (drawingId !in knownDrawingIds) return null
+                return loadedDefinitions.getOrPut(drawingId) {
+                    loadDefinition(drawingId).also { definition ->
+                        require(definition.id == drawingId)
+                    }
+                }
+            }
+
             for (record in extracted.manifest.drawings) {
                 validateStagedDrawing(
                     record = record,
                     stagingDirectory = extracted.stagingDirectory,
-                    definition = definitions[record.drawingId],
+                    definition = definitionFor(record.drawingId),
                 )
             }
 
@@ -516,7 +539,7 @@ class FileProgressRepository private constructor(
                 installStagedDrawing(
                     drawingId = record.drawingId,
                     stagedDirectory = stagedDirectory,
-                    definition = definitions[record.drawingId],
+                    definition = definitionFor(record.drawingId),
                 )
                 restoredCount += 1
             }

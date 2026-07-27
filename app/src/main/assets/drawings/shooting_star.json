@@ -1,0 +1,43 @@
+{
+  "schemaVersion": 1,
+  "contentVersion": 1,
+  "id": "shooting_star",
+  "title": "Shooting Star",
+  "viewBox": { "width": 2048, "height": 1536 },
+  "regions": [
+    {
+      "id": "upper_tail",
+      "path": "M 250 390 C 620 450 920 560 1240 740 L 1110 920 C 780 700 500 600 150 540 Z",
+      "defaultColor": "#FFFDF8"
+    },
+    {
+      "id": "middle_tail",
+      "path": "M 130 670 C 520 680 820 760 1160 930 L 1040 1090 C 690 900 400 850 90 850 Z",
+      "defaultColor": "#FFFFFF"
+    },
+    {
+      "id": "lower_tail",
+      "path": "M 220 950 C 560 900 780 960 1070 1110 L 950 1250 C 650 1100 430 1090 150 1140 Z",
+      "defaultColor": "#FFFDF8"
+    },
+    {
+      "id": "star",
+      "path": "M 1420 420 L 1535 745 L 1880 755 L 1605 965 L 1700 1300 L 1420 1105 L 1140 1300 L 1235 965 L 960 755 L 1305 745 Z",
+      "defaultColor": "#FFFDF8"
+    },
+    {
+      "id": "little_planet",
+      "path": "M 390 140 C 500 140 590 230 590 340 C 590 450 500 540 390 540 C 280 540 190 450 190 340 C 190 230 280 140 390 140 Z",
+      "defaultColor": "#FFFFFF"
+    },
+    {
+      "id": "planet_ring",
+      "path": "M 170 310 C 290 390 500 390 610 300 L 660 370 C 500 510 230 500 120 390 Z",
+      "defaultColor": "#FFFDF8"
+    }
+  ],
+  "outlines": [
+    "M 1330 800 C 1370 760 1420 755 1460 790 M 1510 790 C 1550 755 1600 760 1640 800",
+    "M 1330 940 C 1410 1020 1550 1020 1630 940"
+  ]
+}

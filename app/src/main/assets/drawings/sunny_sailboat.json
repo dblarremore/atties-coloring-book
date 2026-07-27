@@ -1,0 +1,48 @@
+{
+  "schemaVersion": 1,
+  "contentVersion": 1,
+  "id": "sunny_sailboat",
+  "title": "Sunny Sailboat",
+  "viewBox": { "width": 2048, "height": 1536 },
+  "regions": [
+    {
+      "id": "left_sail",
+      "path": "M 980 180 L 980 890 L 360 890 Z",
+      "defaultColor": "#FFFDF8"
+    },
+    {
+      "id": "right_sail",
+      "path": "M 1060 260 L 1640 890 L 1060 890 Z",
+      "defaultColor": "#FFFFFF"
+    },
+    {
+      "id": "hull",
+      "path": "M 300 900 L 1748 900 L 1570 1210 C 1450 1350 620 1350 478 1210 Z",
+      "defaultColor": "#FFFDF8"
+    },
+    {
+      "id": "mast",
+      "path": "M 980 120 L 1060 120 L 1060 980 L 980 980 Z",
+      "defaultColor": "#2D2A32"
+    },
+    {
+      "id": "flag",
+      "path": "M 1060 140 L 1370 250 L 1060 370 Z",
+      "defaultColor": "#FFFDF8"
+    },
+    {
+      "id": "sun",
+      "path": "M 1740 130 C 1840 130 1920 210 1920 310 C 1920 410 1840 490 1740 490 C 1640 490 1560 410 1560 310 C 1560 210 1640 130 1740 130 Z",
+      "defaultColor": "#FFFDF8"
+    },
+    {
+      "id": "waves",
+      "path": "M 100 1280 C 260 1160 420 1160 580 1280 C 740 1400 900 1400 1060 1280 C 1220 1160 1380 1160 1540 1280 C 1700 1400 1860 1400 2020 1280 L 2020 1510 L 100 1510 Z",
+      "defaultColor": "#FFFFFF"
+    }
+  ],
+  "outlines": [
+    "M 420 1040 L 1630 1040",
+    "M 1700 540 C 1770 570 1840 570 1910 540"
+  ]
+}

@@ -1,0 +1,53 @@
+{
+  "schemaVersion": 1,
+  "contentVersion": 1,
+  "id": "busy_tractor",
+  "title": "Busy Tractor",
+  "viewBox": { "width": 2048, "height": 1536 },
+  "regions": [
+    {
+      "id": "tractor_body",
+      "path": "M 430 700 L 1280 700 C 1450 700 1570 820 1590 1010 L 1660 1010 L 1660 1190 L 380 1190 L 320 1010 L 430 1010 Z",
+      "defaultColor": "#FFFDF8"
+    },
+    {
+      "id": "cab",
+      "path": "M 820 320 L 1330 320 L 1450 720 L 770 720 Z",
+      "defaultColor": "#FFFDF8"
+    },
+    {
+      "id": "window",
+      "path": "M 900 410 L 1240 410 L 1320 650 L 860 650 Z",
+      "defaultColor": "#FFFFFF"
+    },
+    {
+      "id": "big_wheel",
+      "path": "M 1370 920 C 1600 920 1780 1100 1780 1330 C 1780 1460 1600 1510 1370 1510 C 1140 1510 960 1460 960 1330 C 960 1100 1140 920 1370 920 Z",
+      "defaultColor": "#2D2A32"
+    },
+    {
+      "id": "big_hub",
+      "path": "M 1370 1110 C 1490 1110 1590 1210 1590 1330 C 1590 1450 1490 1490 1370 1490 C 1250 1490 1150 1450 1150 1330 C 1150 1210 1250 1110 1370 1110 Z",
+      "defaultColor": "#FFFFFF"
+    },
+    {
+      "id": "small_wheel",
+      "path": "M 530 1030 C 700 1030 840 1170 840 1340 C 840 1480 700 1510 530 1510 C 360 1510 220 1480 220 1340 C 220 1170 360 1030 530 1030 Z",
+      "defaultColor": "#2D2A32"
+    },
+    {
+      "id": "small_hub",
+      "path": "M 530 1170 C 625 1170 700 1245 700 1340 C 700 1435 625 1480 530 1480 C 435 1480 360 1435 360 1340 C 360 1245 435 1170 530 1170 Z",
+      "defaultColor": "#FFFFFF"
+    },
+    {
+      "id": "exhaust",
+      "path": "M 500 350 L 650 350 L 650 720 L 500 720 Z M 460 270 L 690 270 L 650 390 L 500 390 Z",
+      "defaultColor": "#FFFDF8"
+    }
+  ],
+  "outlines": [
+    "M 430 850 L 760 850",
+    "M 1650 760 L 1870 760 L 1870 1080"
+  ]
+}

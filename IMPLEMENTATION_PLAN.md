@@ -239,6 +239,46 @@ Open gates after this slice:
 - Expand the validated drawing catalog toward the M5 usability set and M1 scale target.
 - Execute radial pixel, document-picker, backup/restore, parent-flow, renderer, lifecycle, and performance scenarios during the deferred emulator/device phase.
 
+### Implementation checkpoint - 27 July 2026 (lazy usability catalog)
+
+The eleventh local implementation slice completes the automated portion of
+M5 and removes the catalog-wide definition retention that blocked M1 scale:
+
+- Twenty-four original packaged drawings, with four pictures in each of
+  Animals, Dinosaurs, Nature, Ocean, Space, and Things That Go.
+- Build-blocking validation for drawing identity, version, dimensions, region
+  IDs, colors, supported path commands, closed fill regions, and the complete
+  24-picture usability set.
+- A lightweight startup index that reads only drawing ID, title, category,
+  and asset path; complete region and outline paths are loaded off the main
+  thread only for visible cards or the selected drawing.
+- An eight-definition access-ordered LRU cache, with catalog cards releasing
+  their Compose-owned definitions when they scroll out of composition.
+- Progress reconciliation that loads definitions only for drawing IDs with
+  on-disk progress, instead of parsing every packaged drawing at launch.
+- Backup export and restore definition lookups that remain lazy while
+  retaining validation and forward-compatible preservation of unknown IDs.
+- Friendly per-card and open-drawing failure states so one unreadable
+  definition cannot make the catalog unusable.
+- A generated 250-drawing, 12-category host fixture that passes the same
+  content validator, plus a JVM regression test proving only eight of 250
+  accessed definitions remain cached.
+- Forty-four passing JVM tests, one passing host capacity test, and fifteen
+  compiled deferred instrumentation tests.
+- Passing catalog validation, debug APK assembly, and lint with no errors.
+
+Open gates after this slice:
+
+- Review the 24 drawings in the emulator and with toddler/parent users, then
+  revise line art and touch targets from observed usability.
+- Run the 250-entry catalog on the Fire HD 10 to capture startup, scroll-frame,
+  and memory evidence; host tests prove bounded architecture, not device
+  performance.
+- Grow from the usability set to the 100-drawing family catalog after the
+  content style is approved.
+- Execute all deferred renderer, document-picker, backup/restore, parent-flow,
+  lifecycle, soak, and release-install scenarios during device validation.
+
 ### Work-item template
 
 ```markdown
@@ -1226,4 +1266,8 @@ docs/
 | Strict mode | Stay-within-lines behavior that clips a stroke to its pointer-down region. |
 | Stroke checkpoint | Lossless raster of compacted older stroke/erase commands. |
 
-> **Next action:** Expand the validated drawing catalog toward the M5 usability set, then exercise the 250-entry M1 scale target without eagerly retaining full artwork. Defer `connectedDebugAndroidTest`, Fire HD 10 installation, and memory/frame evidence until the dedicated device-validation phase.
+> **Next action:** Begin release hardening with automated lifecycle and
+> persistence edge-case coverage, then review and refine the 24-picture
+> usability set. Defer `connectedDebugAndroidTest`, Fire HD 10 installation,
+> 250-item scroll profiling, and memory/frame evidence until the dedicated
+> device-validation phase.

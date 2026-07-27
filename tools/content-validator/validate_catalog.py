@@ -175,8 +175,8 @@ def validate_catalog(catalog_path: Path) -> list[str]:
         return errors.messages
 
     errors.require(
-        len(entries) >= 5,
-        f"{catalog_path}: milestone M0 requires at least five drawings",
+        len(entries) >= 24,
+        f"{catalog_path}: milestone M5 requires at least 24 drawings",
     )
     assets_root = catalog_path.parent.parent.resolve()
     drawing_ids: set[str] = set()

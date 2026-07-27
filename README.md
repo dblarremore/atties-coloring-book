@@ -6,7 +6,8 @@ An offline-first Android coloring app designed for the Amazon Fire HD 10
 
 ## Current vertical slice
 
-- Five packaged drawings in a two-column-or-wider gallery
+- Twenty-four original packaged drawings across six categories
+- Lazy drawing-definition loading with an eight-item LRU memory bound
 - Custom Android `View`/`Canvas` renderer embedded in Jetpack Compose
 - Brush, tap-to-fill, and stroke-only eraser tools
 - Twelve colors and three brush/eraser sizes
@@ -26,9 +27,7 @@ An offline-first Android coloring app designed for the Amazon Fire HD 10
 - Parent-gated PNG export through Android's document picker
 - Checksummed `.acbbackup` export and staged newer-wins restore
 - Line art rendered above color
-- Host-side catalog validation
-
-The expanded content catalog is planned but not implemented yet.
+- Host-side catalog validation plus a generated 250-entry capacity fixture
 
 ## Saved progress
 
@@ -90,7 +89,7 @@ Requirements:
 From Terminal:
 
 ```bash
-./gradlew test lint assembleDebug
+./gradlew check assembleDebug
 ```
 
 The debug APK is written to:
