@@ -279,6 +279,39 @@ Open gates after this slice:
 - Execute all deferred renderer, document-picker, backup/restore, parent-flow,
   lifecycle, soak, and release-install scenarios during device validation.
 
+### Implementation checkpoint - 31 July 2026 (colorable backgrounds)
+
+The twelfth local implementation slice makes the page around every drawing a
+first-class colorable surface:
+
+- Every packaged definition receives a stable synthetic `page_background`
+  region spanning its canonical view box; the reserved ID cannot collide with
+  authored content.
+- Shared geometry compilation subtracts the union of all foreground regions
+  from the page, so background taps and strict strokes target only visible
+  space around the picture.
+- Background solid, linear, radial, and sparkle fills use the existing command
+  and persistence formats, including undo/redo, journal replay, backup/restore,
+  catalog previews, and PNG export.
+- Background brush and eraser strokes use the same strict clip in the live
+  canvas and raster checkpoint renderer, preventing them from covering a
+  foreground region even after checkpoint compaction.
+- The synthetic region is drawn first and omitted from line-art strokes, while
+  all authored region and detail outlines remain above every color layer.
+- Background activity contributes one surface to progress and completion.
+- All 24 definitions advance to content version 2 so older saved sessions are
+  normalized through the existing stable-ID migration path.
+- Forty-six passing JVM tests, one passing host capacity test, and seventeen
+  compiled deferred instrumentation tests.
+- Passing catalog validation, debug and minified release APK assembly, and lint
+  with no errors.
+
+Open gates after this slice:
+
+- Exercise background fills, effects, strict strokes, undo/redo, restart, and
+  export on the Fire HD 10 during the deferred device-validation phase.
+- Continue release hardening and visual review of the 24-picture usability set.
+
 ### Work-item template
 
 ```markdown
@@ -499,6 +532,7 @@ Acceptance is based on observable behavior. P0 requirements are mandatory for th
 | FR-DRW-006 | P0 | Keep line art above fills, effects, and strokes. | Black edges remain crisp at all times. |
 | FR-DRW-007 | P1 | Support solid, linear-gradient, radial-gradient, and sparkle styles. | Styles render consistently after reload/export. |
 | FR-DRW-008 | P1 | Clear a region or full page only through a parent-gated confirmation. | Child controls cannot invoke deletion. |
+| FR-DRW-009 | P0 | Treat visible page space behind the drawing as a colorable background surface. | Fill/effects and strict strokes color the background without covering foreground regions. |
 | FR-LIN-001 | P0 | Provide a persistent stay-within-lines setting. | Setting applies to new strokes immediately. |
 | FR-LIN-002 | P0 | In strict mode, bind a stroke to the region hit at pointer-down and clip every segment. | Crossing an outline produces no outside pixels. |
 | FR-LIN-003 | P0 | In free mode, allow a stroke to cross region boundaries. | Same gesture visibly crosses outlines. |
@@ -561,7 +595,7 @@ _Figure 1. Landscape-optimized workspace; portrait uses the same controls in col
 
 - Right rail: large swatches, three stroke previews, and effect choices. Swatches remain reachable without scrolling for the base palette.
 
-- Center: fitted 4:3 drawing surface with neutral paper background. The child can color immediately after load.
+- Center: fitted 4:3 drawing surface with a neutral, colorable paper background. The child can color immediately after load.
 
 - Optional two-finger pan/zoom is disabled by default. If enabled by a parent, one-finger input always colors and two-finger input only transforms.
 
@@ -678,7 +712,7 @@ _Figure 3. Draw order and persistence boundary._
 
 ### Region representation and hit testing
 
-Each fillable segment is a closed Android Path with a stable region ID, explicit zIndex/hitOrder, fill rule, bounds, and progress flag. At load, PathParser converts pathData and a HitTester creates an integer Region inside the canonical clip bounds. A pointer coordinate is inverse-transformed, candidates are filtered by bounding box, then tested from highest hitOrder to lowest. For nested shapes, explicit hitOrder wins; area heuristics are not part of correctness.
+Each authored fillable segment is a closed Android Path with a stable region ID, explicit zIndex/hitOrder, fill rule, bounds, and progress flag. At load, the engine prepends a reserved `page_background` region and subtracts the union of all authored regions from its view-box rectangle. PathParser converts pathData and a HitTester creates integer Regions inside the canonical clip bounds. A pointer coordinate is inverse-transformed, candidates are filtered by bounding box, then tested from highest hitOrder to lowest. For nested shapes, explicit hitOrder wins; area heuristics are not part of correctness.
 
 Hit-test sketch.
 
@@ -901,7 +935,7 @@ files/
 
 ### Completion calculation
 
-A region counts as touched when it receives a non-default fill or any committed brush/effect command. Completion percentage is touched progress regions divided by total non-excluded regions. This deliberately measures exploration, not pixel coverage. Background and very small decorative regions may be excluded. A child is never blocked from leaving or shown failure for incomplete work.
+A region counts as touched when it receives a non-default fill or any committed brush/effect command. Completion percentage is touched progress regions divided by total non-excluded regions. This deliberately measures exploration, not pixel coverage. The page background counts as one progress region; very small decorative regions may be excluded. A child is never blocked from leaving or shown failure for incomplete work.
 
 ### Backup and restore
 

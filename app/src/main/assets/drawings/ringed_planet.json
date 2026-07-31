@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "contentVersion": 1,
+  "contentVersion": 2,
   "id": "ringed_planet",
   "title": "Ringed Planet",
   "viewBox": { "width": 2048, "height": 1536 },

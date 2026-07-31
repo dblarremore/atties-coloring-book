@@ -9,6 +9,8 @@ import com.hayesbh.averyscoloringbook.model.DrawingDefinition
 import com.hayesbh.averyscoloringbook.model.DrawingPoint
 import com.hayesbh.averyscoloringbook.model.DrawingRegion
 import com.hayesbh.averyscoloringbook.model.DrawingViewBox
+import com.hayesbh.averyscoloringbook.model.PAGE_BACKGROUND_REGION_ID
+import com.hayesbh.averyscoloringbook.model.withColorableBackground
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
@@ -147,6 +149,39 @@ class ProgressSummaryTest {
 
         assertEquals(DrawingProgressState.IN_PROGRESS, summary.state)
         assertEquals(1, summary.touchedRegionCount)
+    }
+
+    @Test
+    fun `background participates in drawing completion`() {
+        val definition = definition().withColorableBackground()
+        val foregroundOnly = ArtworkSession(
+            commands = listOf(
+                ArtworkCommand.SetRegionColor("one", 0xFFFF0000.toInt()),
+                ArtworkCommand.SetRegionColor("two", 0xFF00FF00.toInt()),
+                ArtworkCommand.SetRegionColor("three", 0xFF0000FF.toInt()),
+            ),
+        )
+        val foregroundSummary = calculateProgressSummary(
+            definition = definition,
+            session = foregroundOnly,
+            updatedAtEpochMs = 700,
+        )
+        val completeSummary = calculateProgressSummary(
+            definition = definition,
+            session = foregroundOnly.copy(
+                commands = foregroundOnly.commands +
+                    ArtworkCommand.SetRegionColor(
+                        PAGE_BACKGROUND_REGION_ID,
+                        0xFFFFFF00.toInt(),
+                    ),
+            ),
+            updatedAtEpochMs = 800,
+        )
+
+        assertEquals(DrawingProgressState.IN_PROGRESS, foregroundSummary.state)
+        assertEquals(75, foregroundSummary.completionPercent)
+        assertEquals(DrawingProgressState.COMPLETE, completeSummary.state)
+        assertEquals(100, completeSummary.completionPercent)
     }
 
     private fun definition() = DrawingDefinition(

@@ -26,6 +26,7 @@ object ArtworkPreviewRenderer {
         val id: String,
         val path: Path,
         val defaultColor: Int,
+        val isBackground: Boolean,
     )
 
     private data class PreviewStroke(
@@ -47,15 +48,13 @@ object ArtworkPreviewRenderer {
     ): Bitmap {
         require(widthPx > 0 && heightPx > 0)
 
-        val regions = definition.regions.map { region ->
+        val regions = compileRegionPaths(definition).map { compiled ->
+            val region = compiled.region
             CompiledRegion(
                 id = region.id,
-                path = requireNotNull(
-                    PathParser.createPathFromPathData(region.pathData),
-                ) {
-                    "Invalid path for ${definition.id}/${region.id}"
-                },
+                path = compiled.path,
                 defaultColor = region.defaultColor,
+                isBackground = region.isBackground,
             )
         }
         val regionsById = regions.associateBy(CompiledRegion::id)
@@ -261,7 +260,9 @@ object ArtworkPreviewRenderer {
 
         outlinePaint.strokeWidth = OUTLINE_WIDTH
         for (region in regions) {
-            canvas.drawPath(region.path, outlinePaint)
+            if (!region.isBackground) {
+                canvas.drawPath(region.path, outlinePaint)
+            }
         }
         outlinePaint.strokeWidth = DETAIL_OUTLINE_WIDTH
         for (outline in outlines) {

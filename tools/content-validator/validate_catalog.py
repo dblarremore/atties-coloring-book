@@ -13,6 +13,7 @@ from typing import Any
 COLOR_PATTERN = re.compile(r"^#[0-9A-Fa-f]{6}([0-9A-Fa-f]{2})?$")
 PATH_COMMAND_PATTERN = re.compile(r"[A-Za-z]")
 SUPPORTED_PATH_COMMANDS = frozenset("MmLlHhVvCcSsQqTtAaZz")
+RESERVED_REGION_IDS = frozenset({"page_background"})
 
 
 class ValidationErrors:
@@ -128,6 +129,10 @@ def validate_drawing(
                 errors.require(
                     region_id not in region_ids,
                     f"{region_location}: duplicate region id {region_id!r}",
+                )
+                errors.require(
+                    region_id not in RESERVED_REGION_IDS,
+                    f"{region_location}: region id {region_id!r} is reserved",
                 )
                 region_ids.add(region_id)
 

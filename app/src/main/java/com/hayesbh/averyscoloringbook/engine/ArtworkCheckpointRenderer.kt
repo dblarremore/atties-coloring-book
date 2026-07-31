@@ -7,7 +7,6 @@ import android.graphics.Color
 import android.graphics.Matrix
 import android.graphics.Paint
 import android.graphics.Path
-import androidx.core.graphics.PathParser
 import androidx.core.graphics.createBitmap
 import com.hayesbh.averyscoloringbook.model.ArtworkCheckpointDelta
 import com.hayesbh.averyscoloringbook.model.ArtworkCheckpointState
@@ -30,12 +29,8 @@ class ArtworkCheckpointRenderer(
         val path: Path,
     )
 
-    private val regionsById = definition.regions.associate { region ->
-        region.id to CompiledRegion(
-            path = requireNotNull(PathParser.createPathFromPathData(region.pathData)) {
-                "Invalid path for ${definition.id}/${region.id}"
-            },
-        )
+    private val regionsById = compileRegionPaths(definition).associate { compiled ->
+        compiled.region.id to CompiledRegion(path = compiled.path)
     }
     private val bitmapWidth: Int
     private val bitmapHeight: Int

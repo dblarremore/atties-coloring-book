@@ -17,6 +17,8 @@ import com.hayesbh.averyscoloringbook.model.ArtworkSession
 import com.hayesbh.averyscoloringbook.model.DrawingPoint
 import com.hayesbh.averyscoloringbook.model.DrawingRegion
 import com.hayesbh.averyscoloringbook.model.DrawingViewBox
+import com.hayesbh.averyscoloringbook.model.PAGE_BACKGROUND_REGION_ID
+import com.hayesbh.averyscoloringbook.model.withColorableBackground
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -382,6 +384,83 @@ class DrawingSurfaceViewTest {
         assertTrue(first.getPixel(200, 200) != first.getPixel(40, 40))
     }
 
+    @Test
+    fun backgroundFillColorsPageWithoutCoveringForeground() {
+        lateinit var rendered: Bitmap
+        lateinit var session: ArtworkSession
+
+        InstrumentationRegistry.getInstrumentation().runOnMainSync {
+            val view = DrawingSurfaceView(
+                ApplicationProvider.getApplicationContext(),
+            ).apply {
+                setDrawing(backgroundDrawing())
+                selectedTool = DrawingTool.FILL
+                selectedColor = Color.MAGENTA
+                strictMode = true
+                measure(
+                    ViewMeasureSpec.exactly(800),
+                    ViewMeasureSpec.exactly(400),
+                )
+                layout(0, 0, 800, 400)
+            }
+
+            sendTouch(view, MotionEvent.ACTION_DOWN, 80f, 200f)
+            sendTouch(view, MotionEvent.ACTION_UP, 80f, 200f)
+            session = view.currentSession()
+            rendered = render(view)
+        }
+
+        assertEquals(
+            PAGE_BACKGROUND_REGION_ID,
+            (session.commands.single() as ArtworkCommand.SetRegionColor).regionId,
+        )
+        assertEquals(Color.MAGENTA, rendered.getPixel(80, 200))
+        assertEquals(RIGHT_REGION_COLOR, rendered.getPixel(400, 200))
+    }
+
+    @Test
+    fun flattenedBackgroundStrokeRemainsBehindForeground() {
+        val definition = backgroundDrawing()
+        val renderer = ArtworkCheckpointRenderer(definition)
+        val checkpoint = renderer.createBitmap()
+        renderer.apply(
+            checkpoint,
+            listOf(
+                ArtworkCheckpointDelta(
+                    resultingRevision = 31,
+                    command = ArtworkCommand.AddStroke(
+                        points = listOf(
+                            DrawingPoint(20f, 50f),
+                            DrawingPoint(180f, 50f),
+                        ),
+                        color = Color.MAGENTA,
+                        width = 20f,
+                        clippedRegionId = PAGE_BACKGROUND_REGION_ID,
+                    ),
+                ),
+            ),
+        )
+        val rendered = ArtworkPreviewRenderer.render(
+            definition = definition,
+            session = ArtworkSession(
+                revision = 31,
+                checkpoint = ArtworkCheckpointState(
+                    revision = 31,
+                    strokeTouchedRegionIds = setOf(PAGE_BACKGROUND_REGION_ID),
+                    hasVisibleStroke = true,
+                ),
+            ),
+            checkpointBitmap = checkpoint,
+            widthPx = 800,
+            heightPx = 400,
+        )
+
+        assertEquals(Color.MAGENTA, rendered.getPixel(80, 200))
+        assertEquals(RIGHT_REGION_COLOR, rendered.getPixel(400, 200))
+        checkpoint.recycle()
+        rendered.recycle()
+    }
+
     private fun measuredView(): DrawingSurfaceView =
         DrawingSurfaceView(
             ApplicationProvider.getApplicationContext(),
@@ -429,6 +508,20 @@ class DrawingSurfaceViewTest {
         ),
         outlinePaths = emptyList(),
     )
+
+    private fun backgroundDrawing() = DrawingDefinition(
+        id = "background_test",
+        title = "Background test",
+        viewBox = DrawingViewBox(width = 200f, height = 100f),
+        regions = listOf(
+            DrawingRegion(
+                id = "subject",
+                pathData = "M 75 20 H 125 V 80 H 75 Z",
+                defaultColor = RIGHT_REGION_COLOR,
+            ),
+        ),
+        outlinePaths = emptyList(),
+    ).withColorableBackground()
 
     private object ViewMeasureSpec {
         fun exactly(size: Int): Int =

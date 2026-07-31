@@ -7,6 +7,7 @@ import com.hayesbh.averyscoloringbook.model.DrawingCatalogEntry
 import com.hayesbh.averyscoloringbook.model.DrawingDefinition
 import com.hayesbh.averyscoloringbook.model.DrawingRegion
 import com.hayesbh.averyscoloringbook.model.DrawingViewBox
+import com.hayesbh.averyscoloringbook.model.withColorableBackground
 import org.json.JSONObject
 
 class AssetCatalogRepository(
@@ -99,7 +100,7 @@ class AssetCatalogRepository(
             regions = regions,
             outlinePaths = outlines,
             contentVersion = json.optInt("contentVersion", 1),
-        )
+        ).withColorableBackground()
     }
 
     private fun readJson(path: String): JSONObject =

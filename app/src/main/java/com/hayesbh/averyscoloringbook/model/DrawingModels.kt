@@ -1,5 +1,7 @@
 package com.hayesbh.averyscoloringbook.model
 
+const val PAGE_BACKGROUND_REGION_ID = "page_background"
+
 data class DrawingCatalog(
     val entries: List<DrawingCatalogEntry>,
 ) {
@@ -40,4 +42,20 @@ data class DrawingRegion(
     val id: String,
     val pathData: String,
     val defaultColor: Int,
+    val isBackground: Boolean = false,
 )
+
+fun DrawingDefinition.withColorableBackground(
+    defaultColor: Int = 0xFFFFFFFF.toInt(),
+): DrawingDefinition {
+    require(regions.none { it.id == PAGE_BACKGROUND_REGION_ID }) {
+        "$PAGE_BACKGROUND_REGION_ID is reserved for the page background"
+    }
+    val background = DrawingRegion(
+        id = PAGE_BACKGROUND_REGION_ID,
+        pathData = "M 0 0 H ${viewBox.width} V ${viewBox.height} H 0 Z",
+        defaultColor = defaultColor,
+        isBackground = true,
+    )
+    return copy(regions = listOf(background) + regions)
+}

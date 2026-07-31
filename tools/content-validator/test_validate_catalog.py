@@ -33,7 +33,7 @@ class CatalogCapacityTest(unittest.TestCase):
                 )
                 drawing = {
                     "schemaVersion": 1,
-                    "contentVersion": 1,
+                    "contentVersion": 2,
                     "id": drawing_id,
                     "title": f"Capacity Drawing {index + 1}",
                     "viewBox": {"width": 2048, "height": 1536},

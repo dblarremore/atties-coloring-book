@@ -38,6 +38,7 @@ class DrawingSurfaceView @JvmOverloads constructor(
         val path: Path,
         val hitRegion: Region,
         val defaultColor: Int,
+        val isBackground: Boolean,
     )
 
     private data class CompiledDrawing(
@@ -230,7 +231,9 @@ class DrawingSurfaceView @JvmOverloads constructor(
 
         outlinePaint.strokeWidth = OUTLINE_WIDTH
         for (region in drawing.regions) {
-            canvas.drawPath(region.path, outlinePaint)
+            if (!region.isBackground) {
+                canvas.drawPath(region.path, outlinePaint)
+            }
         }
         outlinePaint.strokeWidth = DETAIL_OUTLINE_WIDTH
         for (outline in drawing.outlines) {
@@ -640,15 +643,15 @@ class DrawingSurfaceView @JvmOverloads constructor(
 
     private fun compile(definition: DrawingDefinition): CompiledDrawing {
         val clip = definition.viewBox.toRegionClip()
-        val regions = definition.regions.map { region ->
-            val path = requireNotNull(PathParser.createPathFromPathData(region.pathData)) {
-                "Invalid path for ${definition.id}/${region.id}"
-            }
+        val regions = compileRegionPaths(definition).map { compiled ->
+            val region = compiled.region
+            val path = compiled.path
             CompiledRegion(
                 id = region.id,
                 path = path,
                 hitRegion = Region().apply { setPath(path, clip) },
                 defaultColor = region.defaultColor,
+                isBackground = region.isBackground,
             )
         }
         val outlines = definition.outlinePaths.mapIndexed { index, pathData ->

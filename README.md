@@ -10,6 +10,7 @@ An offline-first Android coloring app designed for the Amazon Fire HD 10
 - Lazy drawing-definition loading with an eight-item LRU memory bound
 - Custom Android `View`/`Canvas` renderer embedded in Jetpack Compose
 - Brush, tap-to-fill, and stroke-only eraser tools
+- A colorable page background that always stays behind the picture
 - Twelve colors and three brush/eraser sizes
 - Solid, linear-gradient, radial-gradient, and deterministic sparkle styles
   for brushes and fills
