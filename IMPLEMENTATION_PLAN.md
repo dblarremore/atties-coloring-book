@@ -41,8 +41,8 @@ Use this document as both the technical contract and the source for the implemen
 | M2 - Core engine | Brush, fill, eraser, palette, width, undo/redo | M0 | Feature-complete locally - renderer golden and device gates pending |
 | M3 - Persistence | Journal, checkpoints, previews, recovery | M2 command model | Implemented locally - journal, bounded checkpoints/tail, Room summaries, previews, recovery, and autosave complete; device evidence deferred |
 | M4 - Effects/parent | Gradients, sparkles, settings, gate, export | M2-M3 | Implemented locally - all four styles, parent controls, PNG export, and backup/restore complete; device evidence deferred |
-| M5 - Content pipeline | SVG/raster conversion, validation, 24 usability drawings | M0 definition format; M2 renderer | Automated scope complete - validator, authoring routes, and 30 packaged drawings complete; usability evidence deferred |
-| M6 - Family content | 100 licensed drawings in 10 categories | M5 | In progress - first six Family drawings packaged |
+| M5 - Content pipeline | SVG/raster conversion, validation, 24 usability drawings | M0 definition format; M2 renderer | Automated scope complete - validator, authoring routes, and 48 packaged drawings complete; usability evidence deferred |
+| M6 - Family content | 100 licensed drawings in 10 categories | M5 | In progress - 48 drawings across eight categories packaged |
 | M7 - Release hardening | Signing, backup, migration, full device evidence | M1-M6 | Not started |
 
 ### Implementation checkpoint - 25 July 2026 (foundation)
@@ -352,6 +352,44 @@ Open gates after this slice:
 - Refine automatically traced boundaries only where observed toddler use shows
   a meaningful missed or overly small surface.
 - Continue growing the Family catalog toward 100 authorized drawings.
+
+### Implementation checkpoint - 31 July 2026 (broader catalog and Robots)
+
+The fourteenth local implementation slice grows every catalog category and
+adds a dedicated Robots category:
+
+- Eighteen new original vector drawings bring the packaged catalog from 30 to
+  48 drawings across eight categories.
+- Ocean adds Smiling Crab and Seahorse Friend; Animals adds Playful Puppy and
+  Sleepy Owl; Space adds Cheerful Astronaut and Little UFO.
+- Dinosaurs adds Flying Pterosaur and Spiky Stegosaurus; Nature adds Garden
+  Snail and Happy Sun; Things That Go adds City Bus and Rescue Helicopter.
+- Family adds Family Picnic and Bedtime Story.
+- The new Robots category launches with Friendly Robot, Dancing Robot, Helper
+  Robot, and Rover Robot.
+- Every new template uses a 2048 × 1536 canonical view box, stable semantic
+  region IDs, broad closed touch surfaces, line-art-last rendering, and the
+  synthetic colorable background introduced in the prior slice.
+- Repeated parts such as wheels, rays, eyes, and robot limbs are intentionally
+  grouped into shared multi-part regions where one toddler tap should color
+  the set together.
+- A reproducible vector authoring script writes all 18 JSON definitions and
+  can emit distinct-color SVG previews for geometry and overlap review.
+- Packaged validation covers all new paths, colors, IDs, and definitions; a
+  host regression locks the 18 unique generated IDs and bounded region counts,
+  while an instrumentation regression loads every new definition and verifies
+  the 48-drawing/eight-category catalog contract.
+- Forty-nine JVM tests and two host authoring/catalog tests pass; twenty
+  instrumentation tests compile for deferred device execution.
+- Catalog validation, lint with no errors, debug APK assembly, and minified
+  release APK assembly all pass; the unsigned release APK remains under
+  10 MiB.
+
+Open gates after this slice:
+
+- Review the new templates at full size on the Fire HD 10 and adjust only
+  observed small-target or composition issues.
+- Continue toward the planned 100 authorized drawings and ten categories.
 
 ### Work-item template
 

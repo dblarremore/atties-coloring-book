@@ -8,10 +8,36 @@ import tempfile
 import unittest
 from pathlib import Path
 
+from generate_catalog_expansion import definitions
 from validate_catalog import validate_catalog
 
 
 class CatalogCapacityTest(unittest.TestCase):
+    def test_expansion_generator_has_unique_bounded_drawings(self) -> None:
+        generated = definitions()
+        drawing_ids = [drawing["id"] for drawing in generated]
+
+        self.assertEqual(18, len(generated))
+        self.assertEqual(len(drawing_ids), len(set(drawing_ids)))
+        self.assertEqual(
+            {
+                "friendly_robot",
+                "dancing_robot",
+                "helper_robot",
+                "rover_robot",
+            },
+            set(drawing_ids) & {
+                "friendly_robot",
+                "dancing_robot",
+                "helper_robot",
+                "rover_robot",
+            },
+        )
+        for drawing in generated:
+            self.assertEqual(2, drawing["contentVersion"])
+            self.assertGreaterEqual(len(drawing["regions"]), 6)
+            self.assertLessEqual(len(drawing["regions"]), 20)
+
     def test_validates_250_entry_catalog(self) -> None:
         with tempfile.TemporaryDirectory() as temporary_directory:
             assets_root = Path(temporary_directory) / "assets"

@@ -6,8 +6,9 @@ An offline-first Android coloring app designed for the Amazon Fire HD 10
 
 ## Current vertical slice
 
-- Thirty packaged drawings across seven categories: 24 original vector
-  pictures plus six supplied Family coloring pages
+- Forty-eight packaged drawings across eight categories: 42 original vector
+  pictures plus six supplied Family coloring pages, including a four-picture
+  Robots category
 - Lazy drawing-definition loading with an eight-item LRU memory bound
 - Custom Android `View`/`Canvas` renderer embedded in Jetpack Compose
 - Brush, tap-to-fill, and stroke-only eraser tools
@@ -118,3 +119,7 @@ preserving the supplied PNG as the line-art overlay. This authoring-only tool
 requires `opencv-python-headless` and NumPy; neither library is shipped in the
 Android app. Always review its optional debug overlay before adding the
 generated definition to the catalog.
+
+`tools/content-validator/generate_catalog_expansion.py` reproducibly authors
+the 18-picture vector expansion. Pass `--preview-directory` to emit distinct-
+color SVGs for region-boundary QA before packaging the generated JSON.

@@ -17,10 +17,8 @@ class AssetCatalogRepositoryTest {
             ApplicationProvider.getApplicationContext<android.content.Context>().assets,
         )
 
-        val catalog = repository.load()
         val drawing = repository.loadDrawing("two_kids_holding_hands")
 
-        assertEquals(30, catalog.entries.size)
         assertNotNull(drawing.rasterLineArt)
         assertEquals(
             "line_art/two-kids-holding-hands-coloring-page.png",
@@ -28,5 +26,44 @@ class AssetCatalogRepositoryTest {
         )
         assertEquals(PAGE_BACKGROUND_REGION_ID, drawing.regions.first().id)
         assertTrue(drawing.regions.size > 100)
+    }
+
+    @Test
+    fun loadsExpandedCatalogAndRobotCategory() {
+        val repository = AssetCatalogRepository(
+            ApplicationProvider.getApplicationContext<android.content.Context>().assets,
+        )
+
+        val catalog = repository.load()
+        val robots = catalog.entries.filter { it.category == "Robots" }
+        val expansionIds = listOf(
+            "smiling_crab",
+            "seahorse_friend",
+            "playful_puppy",
+            "sleepy_owl",
+            "cheerful_astronaut",
+            "little_ufo",
+            "flying_pterosaur",
+            "spiky_stegosaurus",
+            "garden_snail",
+            "happy_sun",
+            "city_bus",
+            "rescue_helicopter",
+            "family_picnic",
+            "bedtime_story",
+            "friendly_robot",
+            "dancing_robot",
+            "helper_robot",
+            "rover_robot",
+        )
+
+        assertEquals(48, catalog.entries.size)
+        assertEquals(8, catalog.entries.map { it.category }.toSet().size)
+        assertEquals(4, robots.size)
+        expansionIds.forEach { drawingId ->
+            val definition = repository.loadDrawing(drawingId)
+            assertEquals(PAGE_BACKGROUND_REGION_ID, definition.regions.first().id)
+            assertTrue(definition.regions.size >= 7)
+        }
     }
 }

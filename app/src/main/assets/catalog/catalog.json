@@ -26,6 +26,18 @@
       "asset": "drawings/little_whale.json"
     },
     {
+      "id": "smiling_crab",
+      "title": "Smiling Crab",
+      "category": "Ocean",
+      "asset": "drawings/smiling_crab.json"
+    },
+    {
+      "id": "seahorse_friend",
+      "title": "Seahorse Friend",
+      "category": "Ocean",
+      "asset": "drawings/seahorse_friend.json"
+    },
+    {
       "id": "friendly_lion",
       "title": "Friendly Lion",
       "category": "Animals",
@@ -48,6 +60,18 @@
       "title": "Happy Butterfly",
       "category": "Animals",
       "asset": "drawings/happy_butterfly.json"
+    },
+    {
+      "id": "playful_puppy",
+      "title": "Playful Puppy",
+      "category": "Animals",
+      "asset": "drawings/playful_puppy.json"
+    },
+    {
+      "id": "sleepy_owl",
+      "title": "Sleepy Owl",
+      "category": "Animals",
+      "asset": "drawings/sleepy_owl.json"
     },
     {
       "id": "moon_rocket",
@@ -74,6 +98,18 @@
       "asset": "drawings/shooting_star.json"
     },
     {
+      "id": "cheerful_astronaut",
+      "title": "Cheerful Astronaut",
+      "category": "Space",
+      "asset": "drawings/cheerful_astronaut.json"
+    },
+    {
+      "id": "little_ufo",
+      "title": "Little UFO",
+      "category": "Space",
+      "asset": "drawings/little_ufo.json"
+    },
+    {
       "id": "little_dinosaur",
       "title": "Little Dinosaur",
       "category": "Dinosaurs",
@@ -96,6 +132,18 @@
       "title": "Dinosaur Egg",
       "category": "Dinosaurs",
       "asset": "drawings/dinosaur_egg.json"
+    },
+    {
+      "id": "flying_pterosaur",
+      "title": "Flying Pterosaur",
+      "category": "Dinosaurs",
+      "asset": "drawings/flying_pterosaur.json"
+    },
+    {
+      "id": "spiky_stegosaurus",
+      "title": "Spiky Stegosaurus",
+      "category": "Dinosaurs",
+      "asset": "drawings/spiky_stegosaurus.json"
     },
     {
       "id": "sunny_flower",
@@ -122,6 +170,18 @@
       "asset": "drawings/little_mushroom.json"
     },
     {
+      "id": "garden_snail",
+      "title": "Garden Snail",
+      "category": "Nature",
+      "asset": "drawings/garden_snail.json"
+    },
+    {
+      "id": "happy_sun",
+      "title": "Happy Sun",
+      "category": "Nature",
+      "asset": "drawings/happy_sun.json"
+    },
+    {
       "id": "busy_tractor",
       "title": "Busy Tractor",
       "category": "Things That Go",
@@ -144,6 +204,18 @@
       "title": "Friendly Airplane",
       "category": "Things That Go",
       "asset": "drawings/friendly_airplane.json"
+    },
+    {
+      "id": "city_bus",
+      "title": "City Bus",
+      "category": "Things That Go",
+      "asset": "drawings/city_bus.json"
+    },
+    {
+      "id": "rescue_helicopter",
+      "title": "Rescue Helicopter",
+      "category": "Things That Go",
+      "asset": "drawings/rescue_helicopter.json"
     },
     {
       "id": "two_kids_holding_hands",
@@ -180,6 +252,42 @@
       "title": "Airplane Adventure",
       "category": "Family",
       "asset": "drawings/airplane_mother_child.json"
+    },
+    {
+      "id": "family_picnic",
+      "title": "Family Picnic",
+      "category": "Family",
+      "asset": "drawings/family_picnic.json"
+    },
+    {
+      "id": "bedtime_story",
+      "title": "Bedtime Story",
+      "category": "Family",
+      "asset": "drawings/bedtime_story.json"
+    },
+    {
+      "id": "friendly_robot",
+      "title": "Friendly Robot",
+      "category": "Robots",
+      "asset": "drawings/friendly_robot.json"
+    },
+    {
+      "id": "dancing_robot",
+      "title": "Dancing Robot",
+      "category": "Robots",
+      "asset": "drawings/dancing_robot.json"
+    },
+    {
+      "id": "helper_robot",
+      "title": "Helper Robot",
+      "category": "Robots",
+      "asset": "drawings/helper_robot.json"
+    },
+    {
+      "id": "rover_robot",
+      "title": "Rover Robot",
+      "category": "Robots",
+      "asset": "drawings/rover_robot.json"
     }
   ]
 }
