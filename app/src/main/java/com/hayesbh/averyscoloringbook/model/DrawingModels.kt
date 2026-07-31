@@ -30,7 +30,14 @@ data class DrawingDefinition(
     val viewBox: DrawingViewBox,
     val regions: List<DrawingRegion>,
     val outlinePaths: List<String>,
+    val rasterLineArt: RasterLineArt? = null,
     val contentVersion: Int = 1,
+)
+
+data class RasterLineArt(
+    val assetPath: String,
+    val width: Int,
+    val height: Int,
 )
 
 data class DrawingViewBox(

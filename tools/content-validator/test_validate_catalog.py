@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import struct
 import tempfile
 import unittest
 from pathlib import Path
@@ -16,8 +17,18 @@ class CatalogCapacityTest(unittest.TestCase):
             assets_root = Path(temporary_directory) / "assets"
             catalog_directory = assets_root / "catalog"
             drawings_directory = assets_root / "drawings"
+            line_art_directory = assets_root / "line_art"
             catalog_directory.mkdir(parents=True)
             drawings_directory.mkdir()
+            line_art_directory.mkdir()
+
+            line_art_path = line_art_directory / "capacity.png"
+            line_art_path.write_bytes(
+                b"\x89PNG\r\n\x1a\n"
+                + struct.pack(">I", 13)
+                + b"IHDR"
+                + struct.pack(">II", 2048, 1536)
+            )
 
             entries = []
             for index in range(250):
@@ -47,6 +58,13 @@ class CatalogCapacityTest(unittest.TestCase):
                     ],
                     "outlines": [],
                 }
+                if index == 0:
+                    drawing["lineArt"] = {
+                        "asset": "line_art/capacity.png",
+                        "width": 2048,
+                        "height": 1536,
+                        "blendMode": "multiply",
+                    }
                 (assets_root / asset_path).write_text(
                     json.dumps(drawing),
                     encoding="utf-8",

@@ -43,6 +43,7 @@ object ArtworkPreviewRenderer {
         definition: DrawingDefinition,
         session: ArtworkSession,
         checkpointBitmap: Bitmap? = null,
+        rasterLineArtBitmap: Bitmap? = null,
         widthPx: Int = DEFAULT_WIDTH_PX,
         heightPx: Int = DEFAULT_HEIGHT_PX,
     ): Bitmap {
@@ -168,6 +169,9 @@ object ArtworkPreviewRenderer {
             strokeCap = Paint.Cap.ROUND
             strokeJoin = Paint.Join.ROUND
         }
+        val lineArtPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            isFilterBitmap = true
+        }
 
         canvas.save()
         canvas.concat(transform)
@@ -267,6 +271,13 @@ object ArtworkPreviewRenderer {
         outlinePaint.strokeWidth = DETAIL_OUTLINE_WIDTH
         for (outline in outlines) {
             canvas.drawPath(outline, outlinePaint)
+        }
+        rasterLineArtBitmap?.let { lineArt ->
+            canvas.drawRasterLineArt(
+                bitmap = lineArt,
+                viewBox = viewBox,
+                paint = lineArtPaint,
+            )
         }
         canvas.restore()
         return bitmap

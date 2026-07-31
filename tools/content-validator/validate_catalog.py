@@ -6,6 +6,7 @@ from __future__ import annotations
 import argparse
 import json
 import re
+import struct
 import sys
 from pathlib import Path
 from typing import Any
@@ -71,6 +72,7 @@ def validate_path_data(
 def validate_drawing(
     drawing_path: Path,
     expected_id: str,
+    assets_root: Path,
     errors: ValidationErrors,
 ) -> None:
     drawing = load_json(drawing_path, errors)
@@ -105,6 +107,68 @@ def validate_drawing(
                 isinstance(value, (int, float)) and value > 0,
                 f"{location}: viewBox.{dimension} must be positive",
             )
+
+    line_art = drawing.get("lineArt")
+    if line_art is not None:
+        errors.require(
+            isinstance(line_art, dict),
+            f"{location}: lineArt must be an object",
+        )
+        if isinstance(line_art, dict):
+            line_art_asset = line_art.get("asset")
+            errors.require(
+                isinstance(line_art_asset, str) and bool(line_art_asset.strip()),
+                f"{location}: lineArt.asset must be a non-empty string",
+            )
+            for dimension in ("width", "height"):
+                value = line_art.get(dimension)
+                errors.require(
+                    isinstance(value, int) and value > 0,
+                    f"{location}: lineArt.{dimension} must be a positive integer",
+                )
+                if isinstance(view_box, dict):
+                    errors.require(
+                        value == view_box.get(dimension),
+                        f"{location}: lineArt.{dimension} must match viewBox",
+                    )
+            errors.require(
+                line_art.get("blendMode") == "multiply",
+                f"{location}: lineArt.blendMode must be 'multiply'",
+            )
+            if isinstance(line_art_asset, str) and line_art_asset:
+                line_art_path = (assets_root / line_art_asset).resolve()
+                errors.require(
+                    assets_root in line_art_path.parents,
+                    f"{location}: lineArt asset must remain inside assets",
+                )
+                if assets_root in line_art_path.parents:
+                    errors.require(
+                        line_art_path.is_file(),
+                        f"{location}: lineArt asset does not exist: {line_art_asset}",
+                    )
+                    if line_art_path.is_file():
+                        try:
+                            with line_art_path.open("rb") as source:
+                                header = source.read(24)
+                            is_png = (
+                                header[:8] == b"\x89PNG\r\n\x1a\n"
+                                and header[12:16] == b"IHDR"
+                            )
+                            errors.require(
+                                is_png,
+                                f"{location}: lineArt asset must be a PNG",
+                            )
+                            if is_png:
+                                png_width, png_height = struct.unpack(">II", header[16:24])
+                                errors.require(
+                                    png_width == line_art.get("width")
+                                    and png_height == line_art.get("height"),
+                                    f"{location}: lineArt PNG dimensions do not match metadata",
+                                )
+                        except OSError as exception:
+                            errors.messages.append(
+                                f"{location}: cannot inspect lineArt PNG: {exception}"
+                            )
 
     regions = drawing.get("regions")
     errors.require(isinstance(regions, list), f"{location}: regions must be an array")
@@ -221,7 +285,7 @@ def validate_catalog(catalog_path: Path) -> list[str]:
             f"{location}: asset path must remain inside the assets directory",
         )
         if drawing_path != assets_root and assets_root in drawing_path.parents:
-            validate_drawing(drawing_path, drawing_id, errors)
+            validate_drawing(drawing_path, drawing_id, assets_root, errors)
 
     return errors.messages
 

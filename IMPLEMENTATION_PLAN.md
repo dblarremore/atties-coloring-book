@@ -41,8 +41,8 @@ Use this document as both the technical contract and the source for the implemen
 | M2 - Core engine | Brush, fill, eraser, palette, width, undo/redo | M0 | Feature-complete locally - renderer golden and device gates pending |
 | M3 - Persistence | Journal, checkpoints, previews, recovery | M2 command model | Implemented locally - journal, bounded checkpoints/tail, Room summaries, previews, recovery, and autosave complete; device evidence deferred |
 | M4 - Effects/parent | Gradients, sparkles, settings, gate, export | M2-M3 | Implemented locally - all four styles, parent controls, PNG export, and backup/restore complete; device evidence deferred |
-| M5 - Content pipeline | SVG conversion, validation, 24 usability drawings | M0 definition format; M2 renderer | In progress - JSON contract, validator, and five drawings complete |
-| M6 - Family content | 100 licensed drawings in 10 categories | M5 | Not started |
+| M5 - Content pipeline | SVG/raster conversion, validation, 24 usability drawings | M0 definition format; M2 renderer | Automated scope complete - validator, authoring routes, and 30 packaged drawings complete; usability evidence deferred |
+| M6 - Family content | 100 licensed drawings in 10 categories | M5 | In progress - first six Family drawings packaged |
 | M7 - Release hardening | Signing, backup, migration, full device evidence | M1-M6 | Not started |
 
 ### Implementation checkpoint - 25 July 2026 (foundation)
@@ -312,6 +312,47 @@ Open gates after this slice:
   export on the Fire HD 10 during the deferred device-validation phase.
 - Continue release hardening and visual review of the 24-picture usability set.
 
+### Implementation checkpoint - 31 July 2026 (supplied Family templates)
+
+The thirteenth local implementation slice adds the six supplied coloring
+pages without changing or regenerating their visible line art:
+
+- A new Family category containing Two Kids Holding Hands, Frog Mask Fun,
+  Seated Siblings, Baby in a Bouncer, Sunglasses with Dad, and Airplane
+  Adventure, bringing the packaged catalog to 30 drawings in seven
+  categories.
+- An authoring-only OpenCV tracer that identifies enclosed white components,
+  retains cropped foreground components touching the canvas boundary,
+  simplifies their contours into closed Android paths, and emits a colored
+  diagnostic overlay for visual QA.
+- Between 30 and 115 stable fill surfaces per supplied page, plus the existing
+  synthetic colorable page background.
+- An optional versioned `lineArt` drawing field that references the original
+  PNG and declares its pixel dimensions and multiply blend mode.
+- Sampled raster decoding with a 512-pixel catalog-preview bound and
+  source-resolution interactive rendering suitable for the Fire HD 10 memory
+  budget.
+- Multiply-blended line art rendered last in the interactive canvas, generated
+  catalog previews, durable saved previews, checkpoint replay, and parent PNG
+  export, preserving black outlines while white pixels reveal the coloring
+  underneath.
+- Build-blocking checks for safe line-art asset paths, PNG type and dimensions,
+  view-box agreement, and the supported blend mode.
+- Forty-nine passing JVM tests, one passing host capacity/asset test, and
+  nineteen compiled deferred instrumentation tests, including raster
+  catalog parsing and multiply-blended preview pixels.
+- Passing catalog validation, debug and minified release APK assembly, and
+  lint with no errors; the unsigned release APK remains under 10 MiB.
+
+Open gates after this slice:
+
+- Exercise all six templates on the Fire HD 10, including small-region hit
+  targets, strict clipping, long-session memory, saved preview restore, and PNG
+  export.
+- Refine automatically traced boundaries only where observed toddler use shows
+  a meaningful missed or overly small surface.
+- Continue growing the Family catalog toward 100 authorized drawings.
+
 ### Work-item template
 
 ```markdown
@@ -373,7 +414,7 @@ This SDD is the implementation contract for the first family release. It specifi
 
 Avery's Coloring Book is a private, offline Android application optimized for a toddler using a 2023 Amazon Fire HD 10. The child chooses a category and drawing, colors with a brush or tap-to-fill tool, selects large color/thickness/effect controls, and can resume every drawing exactly where it was left. A parent controls settings, backup, content import, and destructive actions.
 
-The core technical choice is a segmented vector drawing format. Every fillable area is a closed path with a stable region ID, while line art is a separate overlay. In stay-within-lines mode, a stroke is assigned to the region touched at pointer-down and rendered through that region's clip path. This is deterministic, fast, and easier to author and test than pixel flood-fill or computer-vision boundary detection.
+The core technical choice is a segmented drawing format. Every fillable area is a closed vector path with a stable region ID, while line art is a separate vector or packaged raster overlay. In stay-within-lines mode, a stroke is assigned to the region touched at pointer-down and rendered through that region's clip path. Runtime behavior remains deterministic and avoids pixel flood-fill; raster coloring pages are traced into paths by an authoring-time tool and visually reviewed before packaging.
 
 > **Release strategy:** Prove the engine with 24 drawings in 6 categories, then reach a family release of 100 authorized drawings in 10 categories. Test catalog performance with 250 synthetic entries so adding art does not require an architectural change.
 
@@ -648,7 +689,7 @@ Use a single Android application module for the first release, organized by feat
 | Structured data | Room 2.8.x | Compile-time query checks and migrations; store metadata, not large bitmaps. \[S5\]\[S11\] |
 | Preferences | DataStore Preferences 1.2.x | Asynchronous persistent settings; no SharedPreferences races. \[S8\] |
 | Files | Internal app-specific storage | No permission; private and reliable while installed. \[S6\] |
-| Content | Build-time SVG -\> versioned drawing JSON | Stable IDs and simple runtime parser; reject invalid art early. |
+| Content | Build-time SVG conversion or raster tracing -\> versioned drawing JSON | Stable fill IDs and a simple runtime parser; preserve packaged source line art and reject invalid art early. |
 | Dependency injection | Manual AppContainer | Avoid unnecessary framework/plugin complexity for one app module. |
 | Networking | None; omit INTERNET permission | Privacy, reliability, and Fire compatibility. |
 
@@ -784,7 +825,12 @@ Seeds derive from a saved 64-bit command seed, not from wall-clock time during r
 
 ### Runtime package
 
-Authoring starts with SVG because illustrators can edit and inspect it, but runtime does not parse arbitrary SVG. A host-side converter emits a constrained drawing JSON plus WebP thumbnails. Built-in packages live in assets; parent-imported packages are copied to app-specific storage only after full validation.
+Authoring normally starts with SVG because illustrators can edit and inspect it,
+but runtime does not parse arbitrary SVG. Existing black-and-white PNG coloring
+pages use an authoring-only contour tracer that emits the same closed region
+paths while retaining the original PNG as a multiply-blended overlay. Built-in
+packages live in assets; parent-imported packages are copied to app-specific
+storage only after full validation.
 
 Drawing definition example (abbreviated).
 
@@ -796,6 +842,12 @@ Drawing definition example (abbreviated).
   "title": "Friendly Lion",
   "categoryIds": ["animals"],
   "viewBox": [0, 0, 2048, 1536],
+  "lineArt": {
+    "asset": "line_art/animals.friendly_lion.001.png",
+    "width": 2048,
+    "height": 1536,
+    "blendMode": "multiply"
+  },
   "thumbnail": "thumbnails/animals.friendly_lion.001.webp",
   "regions": [
     {
@@ -825,7 +877,9 @@ Drawing definition example (abbreviated).
 
 - Every fillable region must be a closed, non-empty path. Holes use EVEN_ODD fill; open decorative lines belong in outlinePaths.
 
-- Do not depend on SVG filters, masks, text, external images, CSS, embedded scripts, or runtime fonts.
+- The SVG route must not depend on filters, masks, text, external images, CSS,
+  embedded scripts, or runtime fonts. The raster route permits exactly one
+  packaged PNG line-art asset declared by the definition.
 
 - Place the outline on a separate layer and design it to cover tiny seams between adjacent fills.
 
@@ -834,6 +888,10 @@ Drawing definition example (abbreviated).
 - Limit total path commands per drawing to 12,000 and normalized JSON to 1 MB before compression.
 
 - Generate a 512 x 384 WebP thumbnail and a debug thumbnail that colors each region with a distinct validation color.
+
+- For traced raster art, discard only the connected outer page background;
+  keep separately enclosed foreground components even when the subject is
+  cropped at an image edge.
 
 - Include content provenance/license metadata even for private artwork.
 
@@ -847,7 +905,7 @@ Drawing definition example (abbreviated).
 | Complexity | Region/path/command/byte limits exceeded | Reject with measured vs allowed. |
 | Hit map | No selectable area or unintended complete overlap | Warn/error with region debug image. |
 | Outline | Missing outline or invalid width/color | Reject P0 art. |
-| Assets | Missing thumbnail, wrong size, checksum mismatch | Reject. |
+| Assets | Missing thumbnail/line art, unsafe path, wrong PNG dimensions, unsupported blend mode, checksum mismatch | Reject. |
 | License | Missing source/owner/licenseId | Reject family-release pack. |
 | Render smoke | Reference render fails at 1x or 2x | Reject and retain diagnostic PNG. |
 

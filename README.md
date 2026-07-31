@@ -6,7 +6,8 @@ An offline-first Android coloring app designed for the Amazon Fire HD 10
 
 ## Current vertical slice
 
-- Twenty-four original packaged drawings across six categories
+- Thirty packaged drawings across seven categories: 24 original vector
+  pictures plus six supplied Family coloring pages
 - Lazy drawing-definition loading with an eight-item LRU memory bound
 - Custom Android `View`/`Canvas` renderer embedded in Jetpack Compose
 - Brush, tap-to-fill, and stroke-only eraser tools
@@ -28,6 +29,8 @@ An offline-first Android coloring app designed for the Amazon Fire HD 10
 - Parent-gated PNG export through Android's document picker
 - Checksummed `.acbbackup` export and staged newer-wins restore
 - Line art rendered above color
+- Sampled high-resolution raster line art supported consistently in the live
+  canvas, saved previews, checkpoints, and PNG exports
 - Host-side catalog validation plus a generated 250-entry capacity fixture
 
 ## Saved progress
@@ -106,3 +109,12 @@ adb install -r app/build/outputs/apk/debug/app-debug.apk
 ```
 
 The manifest intentionally requests no network or storage permissions.
+
+## Importing a raster coloring page
+
+`tools/content-validator/import_raster_template.py` converts the enclosed
+white surfaces in a black-and-white PNG into stable closed fill paths while
+preserving the supplied PNG as the line-art overlay. This authoring-only tool
+requires `opencv-python-headless` and NumPy; neither library is shipped in the
+Android app. Always review its optional debug overlay before adding the
+generated definition to the catalog.

@@ -1,6 +1,7 @@
 package com.hayesbh.averyscoloringbook.data.progress
 
 import android.content.Context
+import android.content.res.AssetManager
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.os.Handler
@@ -9,6 +10,7 @@ import com.hayesbh.averyscoloringbook.data.settings.AppSettings
 import com.hayesbh.averyscoloringbook.engine.ArtworkCheckpointRenderer
 import com.hayesbh.averyscoloringbook.engine.ArtworkHistory
 import com.hayesbh.averyscoloringbook.engine.ArtworkPreviewRenderer
+import com.hayesbh.averyscoloringbook.engine.decodeRasterLineArt
 import com.hayesbh.averyscoloringbook.model.ArtworkCheckpointDelta
 import com.hayesbh.averyscoloringbook.model.ArtworkMutation
 import com.hayesbh.averyscoloringbook.model.ArtworkSession
@@ -54,6 +56,7 @@ data class BackupImportResult(
 class FileProgressRepository private constructor(
     private val progressRoot: File,
     private val database: DrawingProgressDatabase,
+    private val assets: AssetManager?,
 ) {
     private val worker = Executors.newSingleThreadExecutor { runnable ->
         Thread(runnable, "coloring-progress").apply { isDaemon = true }
@@ -215,16 +218,25 @@ class FileProgressRepository private constructor(
             val result = runCatching {
                 val recovered = loadBlocking(definition)
                 val dimensions = exportDimensions(definition)
+                val rasterLineArt = loadRasterLineArt(
+                    definition = definition,
+                    targetWidth = dimensions.first,
+                    targetHeight = dimensions.second,
+                )
                 val bitmap = try {
                     ArtworkPreviewRenderer.render(
                         definition = definition,
                         session = recovered.session,
                         checkpointBitmap = recovered.checkpointBitmap,
+                        rasterLineArtBitmap = rasterLineArt,
                         widthPx = dimensions.first,
                         heightPx = dimensions.second,
                     )
                 } finally {
                     recovered.checkpointBitmap
+                        ?.takeUnless { it.isRecycled }
+                        ?.recycle()
+                    rasterLineArt
                         ?.takeUnless { it.isRecycled }
                         ?.recycle()
                 }
@@ -1242,27 +1254,40 @@ class FileProgressRepository private constructor(
             "Cannot create preview directory for ${definition.id}"
         }
         val temporary = File(drawingDirectory, "${target.name}.tmp")
-        val bitmap = if (checkpointBitmap != null) {
-            synchronized(checkpointBitmap) {
-                val latestRevision =
-                    latestQueuedRevision[definition.id] ?: expectedRevision
-                if (
-                    latestRevision != expectedRevision ||
-                    currentPreviewGeneration(definition.id) != expectedGeneration
-                ) {
-                    return null
+        val rasterLineArt = loadRasterLineArt(
+            definition = definition,
+            targetWidth = ArtworkPreviewRenderer.DEFAULT_WIDTH_PX,
+            targetHeight = ArtworkPreviewRenderer.DEFAULT_HEIGHT_PX,
+        )
+        val bitmap = try {
+            if (checkpointBitmap != null) {
+                synchronized(checkpointBitmap) {
+                    val latestRevision =
+                        latestQueuedRevision[definition.id] ?: expectedRevision
+                    if (
+                        latestRevision != expectedRevision ||
+                        currentPreviewGeneration(definition.id) != expectedGeneration
+                    ) {
+                        return null
+                    }
+                    ArtworkPreviewRenderer.render(
+                        definition = definition,
+                        session = session,
+                        checkpointBitmap = checkpointBitmap,
+                        rasterLineArtBitmap = rasterLineArt,
+                    )
                 }
+            } else {
                 ArtworkPreviewRenderer.render(
                     definition = definition,
                     session = session,
-                    checkpointBitmap = checkpointBitmap,
+                    rasterLineArtBitmap = rasterLineArt,
                 )
             }
-        } else {
-            ArtworkPreviewRenderer.render(
-                definition = definition,
-                session = session,
-            )
+        } finally {
+            rasterLineArt
+                ?.takeUnless { it.isRecycled }
+                ?.recycle()
         }
         try {
             FileOutputStream(temporary).use { output ->
@@ -1318,6 +1343,30 @@ class FileProgressRepository private constructor(
             checkpointRevision = checkpointRevisions[definition.id] ?: 0,
         )
         database.progressDao().upsert(summary.toEntity())
+    }
+
+    private fun loadRasterLineArt(
+        definition: DrawingDefinition,
+        targetWidth: Int,
+        targetHeight: Int,
+    ): Bitmap? {
+        val lineArt = definition.rasterLineArt ?: return null
+        val renderScale = minOf(
+            targetWidth / definition.viewBox.width,
+            targetHeight / definition.viewBox.height,
+        )
+        return decodeRasterLineArt(
+            assets = checkNotNull(assets) {
+                "Asset manager is required for raster line art"
+            },
+            lineArt = lineArt,
+            targetWidth = (definition.viewBox.width * renderScale)
+                .roundToInt()
+                .coerceAtLeast(1),
+            targetHeight = (definition.viewBox.height * renderScale)
+                .roundToInt()
+                .coerceAtLeast(1),
+        )
     }
 
     private fun preserveDamagedFile(file: File) {
@@ -1453,6 +1502,7 @@ class FileProgressRepository private constructor(
                 instance ?: FileProgressRepository(
                     progressRoot = File(context.applicationContext.filesDir, "progress"),
                     database = DrawingProgressDatabase.from(context.applicationContext),
+                    assets = context.applicationContext.assets,
                 ).also { instance = it }
             }
 
@@ -1462,6 +1512,7 @@ class FileProgressRepository private constructor(
         ): FileProgressRepository = FileProgressRepository(
             progressRoot = progressRoot,
             database = database,
+            assets = null,
         )
     }
 

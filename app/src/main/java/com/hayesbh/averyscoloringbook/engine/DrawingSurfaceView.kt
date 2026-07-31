@@ -90,10 +90,14 @@ class DrawingSurfaceView @JvmOverloads constructor(
     private val checkpointPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         isFilterBitmap = true
     }
+    private val lineArtPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        isFilterBitmap = true
+    }
 
     private var compiledDrawing: CompiledDrawing? = null
     private var checkpointRenderer: ArtworkCheckpointRenderer? = null
     private var checkpointBitmap: Bitmap? = null
+    private var rasterLineArtBitmap: Bitmap? = null
     private var showCheckpointStrokes: Boolean = false
     private val regionColors = mutableMapOf<String, Int>()
     private val regionEffects = mutableMapOf<String, ArtworkEffectStyle>()
@@ -118,11 +122,16 @@ class DrawingSurfaceView @JvmOverloads constructor(
     }
 
     fun setDrawing(definition: DrawingDefinition) {
-        if (compiledDrawing?.definition?.id == definition.id) return
+        if (compiledDrawing?.definition?.id == definition.id) {
+            ensureRasterLineArt()
+            return
+        }
 
         checkpointBitmap?.recycle()
         checkpointBitmap = null
+        recycleRasterLineArt()
         compiledDrawing = compile(definition)
+        ensureRasterLineArt()
         checkpointRenderer = ArtworkCheckpointRenderer(definition)
         history.restore(ArtworkSession.Empty)
         pendingStroke = null
@@ -239,7 +248,24 @@ class DrawingSurfaceView @JvmOverloads constructor(
         for (outline in drawing.outlines) {
             canvas.drawPath(outline, outlinePaint)
         }
+        rasterLineArtBitmap?.let { bitmap ->
+            canvas.drawRasterLineArt(
+                bitmap = bitmap,
+                viewBox = viewBox,
+                paint = lineArtPaint,
+            )
+        }
         canvas.restore()
+    }
+
+    override fun onAttachedToWindow() {
+        super.onAttachedToWindow()
+        ensureRasterLineArt()
+    }
+
+    override fun onDetachedFromWindow() {
+        recycleRasterLineArt()
+        super.onDetachedFromWindow()
     }
 
     override fun onTouchEvent(event: MotionEvent): Boolean {
@@ -626,6 +652,34 @@ class DrawingSurfaceView @JvmOverloads constructor(
         }
     }
 
+    private fun ensureRasterLineArt() {
+        if (rasterLineArtBitmap != null) return
+        val lineArt = compiledDrawing?.definition?.rasterLineArt ?: return
+        val targetSize = if (isInteractive) {
+            lineArt.width to lineArt.height
+        } else if (lineArt.width >= lineArt.height) {
+            PREVIEW_LINE_ART_LONG_EDGE_PX to
+                (PREVIEW_LINE_ART_LONG_EDGE_PX * lineArt.height / lineArt.width)
+                    .coerceAtLeast(1)
+        } else {
+            (PREVIEW_LINE_ART_LONG_EDGE_PX * lineArt.width / lineArt.height)
+                .coerceAtLeast(1) to PREVIEW_LINE_ART_LONG_EDGE_PX
+        }
+        rasterLineArtBitmap = decodeRasterLineArt(
+            assets = context.assets,
+            lineArt = lineArt,
+            targetWidth = targetSize.first,
+            targetHeight = targetSize.second,
+        )
+    }
+
+    private fun recycleRasterLineArt() {
+        rasterLineArtBitmap
+            ?.takeUnless { it.isRecycled }
+            ?.recycle()
+        rasterLineArtBitmap = null
+    }
+
     private fun mapToDrawing(x: Float, y: Float) {
         pointBuffer[0] = x
         pointBuffer[1] = y
@@ -715,6 +769,7 @@ class DrawingSurfaceView @JvmOverloads constructor(
         private const val OUTLINE_WIDTH = 14f
         private const val DETAIL_OUTLINE_WIDTH = 11f
         private const val DOT_EPSILON = 0.1f
+        private const val PREVIEW_LINE_ART_LONG_EDGE_PX = 512
         private const val EFFECT_SEED_OFFSET = -3750763034362895579L
         private const val EFFECT_SEED_PRIME = 1099511628211L
         private val DEFAULT_BRUSH_COLOR = Color.RED

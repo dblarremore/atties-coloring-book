@@ -3,6 +3,7 @@ package com.hayesbh.averyscoloringbook.engine
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.Paint
 import android.view.MotionEvent
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -129,6 +130,38 @@ class DrawingSurfaceViewTest {
         assertEquals(Color.MAGENTA, bitmap.getPixel(200, 200))
         assertEquals(LINE_COLOR, bitmap.getPixel(400, 200))
         assertEquals(RIGHT_REGION_COLOR, bitmap.getPixel(500, 200))
+    }
+
+    @Test
+    fun savedPreviewMultipliesRasterLineArtAboveColoring() {
+        val lineArt = Bitmap.createBitmap(200, 100, Bitmap.Config.ARGB_8888)
+        val lineArtCanvas = Canvas(lineArt)
+        lineArtCanvas.drawColor(Color.WHITE)
+        lineArtCanvas.drawRect(
+            98f,
+            0f,
+            102f,
+            100f,
+            Paint().apply { color = Color.BLACK },
+        )
+
+        val bitmap = ArtworkPreviewRenderer.render(
+            definition = twoRegionDrawing(),
+            session = ArtworkSession(
+                commands = listOf(
+                    ArtworkCommand.SetRegionColor("left", Color.MAGENTA),
+                ),
+            ),
+            rasterLineArtBitmap = lineArt,
+            widthPx = 800,
+            heightPx = 400,
+        )
+
+        assertEquals(Color.MAGENTA, bitmap.getPixel(200, 200))
+        assertEquals(Color.BLACK, bitmap.getPixel(400, 200))
+        assertEquals(RIGHT_REGION_COLOR, bitmap.getPixel(600, 200))
+        lineArt.recycle()
+        bitmap.recycle()
     }
 
     @Test

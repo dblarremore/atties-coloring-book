@@ -144,6 +144,42 @@
       "title": "Friendly Airplane",
       "category": "Things That Go",
       "asset": "drawings/friendly_airplane.json"
+    },
+    {
+      "id": "two_kids_holding_hands",
+      "title": "Two Kids Holding Hands",
+      "category": "Family",
+      "asset": "drawings/two_kids_holding_hands.json"
+    },
+    {
+      "id": "frog_mask_fun",
+      "title": "Frog Mask Fun",
+      "category": "Family",
+      "asset": "drawings/frog_mask_fun.json"
+    },
+    {
+      "id": "seated_siblings",
+      "title": "Seated Siblings",
+      "category": "Family",
+      "asset": "drawings/seated_siblings.json"
+    },
+    {
+      "id": "baby_bouncer",
+      "title": "Baby in a Bouncer",
+      "category": "Family",
+      "asset": "drawings/baby_bouncer.json"
+    },
+    {
+      "id": "father_daughter_sunglasses",
+      "title": "Sunglasses with Dad",
+      "category": "Family",
+      "asset": "drawings/father_daughter_sunglasses.json"
+    },
+    {
+      "id": "airplane_mother_child",
+      "title": "Airplane Adventure",
+      "category": "Family",
+      "asset": "drawings/airplane_mother_child.json"
     }
   ]
 }

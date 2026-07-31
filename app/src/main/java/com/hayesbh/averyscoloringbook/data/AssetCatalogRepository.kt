@@ -7,6 +7,7 @@ import com.hayesbh.averyscoloringbook.model.DrawingCatalogEntry
 import com.hayesbh.averyscoloringbook.model.DrawingDefinition
 import com.hayesbh.averyscoloringbook.model.DrawingRegion
 import com.hayesbh.averyscoloringbook.model.DrawingViewBox
+import com.hayesbh.averyscoloringbook.model.RasterLineArt
 import com.hayesbh.averyscoloringbook.model.withColorableBackground
 import org.json.JSONObject
 
@@ -68,6 +69,7 @@ class AssetCatalogRepository(
         val viewBoxJson = json.getJSONObject("viewBox")
         val regionArray = json.getJSONArray("regions")
         val outlineArray = json.optJSONArray("outlines")
+        val lineArtJson = json.optJSONObject("lineArt")
 
         val regions = buildList {
             for (index in 0 until regionArray.length()) {
@@ -99,6 +101,13 @@ class AssetCatalogRepository(
             ),
             regions = regions,
             outlinePaths = outlines,
+            rasterLineArt = lineArtJson?.let { lineArt ->
+                RasterLineArt(
+                    assetPath = lineArt.getString("asset"),
+                    width = lineArt.getInt("width"),
+                    height = lineArt.getInt("height"),
+                )
+            },
             contentVersion = json.optInt("contentVersion", 1),
         ).withColorableBackground()
     }
