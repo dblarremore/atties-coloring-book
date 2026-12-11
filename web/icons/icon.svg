@@ -1,0 +1,46 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#7B61C4" />
+      <stop offset="100%" stop-color="#533B92" />
+    </linearGradient>
+    <linearGradient id="paper" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#FFFDF8" />
+      <stop offset="100%" stop-color="#FFF3E0" />
+    </linearGradient>
+  </defs>
+
+  <!-- Rounded background -->
+  <rect width="512" height="512" rx="112" fill="url(#bg)" />
+
+  <!-- Storybook page -->
+  <rect x="76" y="88" width="360" height="336" rx="44" fill="url(#paper)" stroke="#2D2A32" stroke-width="14" />
+
+  <!-- Rainbow arc on page -->
+  <path d="M 136 286 A 120 120 0 0 1 376 286" fill="none" stroke="#FF4D5A" stroke-width="26" stroke-linecap="round" />
+  <path d="M 164 286 A 92 92 0 0 1 348 286" fill="none" stroke="#FFD447" stroke-width="24" stroke-linecap="round" />
+  <path d="M 192 286 A 64 64 0 0 1 320 286" fill="none" stroke="#44C767" stroke-width="22" stroke-linecap="round" />
+  <path d="M 220 286 A 36 36 0 0 1 292 286" fill="none" stroke="#3C8DFF" stroke-width="20" stroke-linecap="round" />
+
+  <!-- Fluffy clouds -->
+  <g fill="#FFFFFF" stroke="#2D2A32" stroke-width="10">
+    <circle cx="144" cy="298" r="30" />
+    <circle cx="176" cy="296" r="24" />
+    <circle cx="368" cy="298" r="30" />
+    <circle cx="336" cy="296" r="24" />
+  </g>
+
+  <!-- Playful crayon / pencil across bottom-right -->
+  <g transform="translate(275 340) rotate(-32)">
+    <rect x="-110" y="-22" width="180" height="44" rx="12" fill="#FF8A3D" stroke="#2D2A32" stroke-width="10" />
+    <rect x="-78" y="-22" width="24" height="44" fill="#FFD447" stroke="#2D2A32" stroke-width="8" />
+    <polygon points="70,-22 118,0 70,22" fill="#FFE0B2" stroke="#2D2A32" stroke-width="10" stroke-linejoin="round" />
+    <polygon points="102,-7 118,0 102,7" fill="#3C8DFF" />
+  </g>
+
+  <!-- Sparkle stars -->
+  <g fill="#FFD447" stroke="#2D2A32" stroke-width="5" stroke-linejoin="round">
+    <polygon points="146,132 154,150 174,154 156,164 152,184 142,166 122,162 140,152" />
+    <polygon points="374,136 380,148 394,151 382,158 379,172 371,160 357,157 369,150" />
+  </g>
+</svg>

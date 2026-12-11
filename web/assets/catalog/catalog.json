@@ -1,0 +1,101 @@
+{
+  "schemaVersion": 1,
+  "drawings": [
+    {
+      "id": "paddington_bear",
+      "title": "Paddington Bear",
+      "category": "Favorites",
+      "asset": "drawings/paddington_bear.json"
+    },
+    {
+      "id": "smiling_collie",
+      "title": "Smiling Collie",
+      "category": "Favorites",
+      "asset": "drawings/smiling_collie.json"
+    },
+    {
+      "id": "stuffed_moose",
+      "title": "Stuffed Moose",
+      "category": "Favorites",
+      "asset": "drawings/stuffed_moose.json"
+    },
+    {
+      "id": "classic_sailboat",
+      "title": "Classic Sailboat",
+      "category": "Favorites",
+      "asset": "drawings/classic_sailboat.json"
+    },
+    {
+      "id": "ferdinand_bull",
+      "title": "Ferdinand the Bull",
+      "category": "Favorites",
+      "asset": "drawings/ferdinand_bull.json"
+    },
+    {
+      "id": "trex_father_son",
+      "title": "Dad & Son T-Rex",
+      "category": "Dinosaurs",
+      "asset": "drawings/trex_father_son.json"
+    },
+    {
+      "id": "steam_locomotive",
+      "title": "Steam Locomotive",
+      "category": "Things That Go",
+      "asset": "drawings/steam_locomotive.json"
+    },
+    {
+      "id": "boeing_737",
+      "title": "737 Airplane",
+      "category": "Things That Go",
+      "asset": "drawings/boeing_737.json"
+    },
+    {
+      "id": "happy_fish",
+      "title": "Happy Fish",
+      "category": "Ocean",
+      "asset": "drawings/happy_fish.json"
+    },
+    {
+      "id": "gentle_turtle",
+      "title": "Gentle Turtle",
+      "category": "Ocean",
+      "asset": "drawings/gentle_turtle.json"
+    },
+    {
+      "id": "happy_butterfly",
+      "title": "Happy Butterfly",
+      "category": "Animals",
+      "asset": "drawings/happy_butterfly.json"
+    },
+    {
+      "id": "sleepy_owl",
+      "title": "Sleepy Owl",
+      "category": "Animals",
+      "asset": "drawings/sleepy_owl.json"
+    },
+    {
+      "id": "moon_rocket",
+      "title": "Moon Rocket",
+      "category": "Space",
+      "asset": "drawings/moon_rocket.json"
+    },
+    {
+      "id": "rainbow_cloud",
+      "title": "Rainbow and Cloud",
+      "category": "Nature",
+      "asset": "drawings/rainbow_cloud.json"
+    },
+    {
+      "id": "city_bus",
+      "title": "City Bus",
+      "category": "Things That Go",
+      "asset": "drawings/city_bus.json"
+    },
+    {
+      "id": "rescue_helicopter",
+      "title": "Rescue Helicopter",
+      "category": "Things That Go",
+      "asset": "drawings/rescue_helicopter.json"
+    }
+  ]
+}
